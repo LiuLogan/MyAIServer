@@ -111,7 +111,7 @@
 
 **仍未完成（保持阻塞，不写成通过）**：ChatGPT OAuth 授权（故 `/siwc/admin/status` 的 `connected=false`、`/siwc/v1/models` 503、`/api/v1/models` count=0 均为未授权预期）、授权后 `/siwc/admin` 勾选模型、Codex device-auth 登录、外网 HTTPS+MFA 网关（无可用域名/获准网关）、安卓真机与流量测量。本轮**没有**发出任何模型请求、**没有**验证 GPT/Codex 真实连通性，T01–T11 维持"通过 0 / 失败 0 / 阻塞 11"。
 
-复核备注：一次只读 SQL 核对把 `openai`/`machines` 连接配置值（内部 key）误输出到 `.local/review/2026-12-25/post-init-ids.txt` 与工具输出；该临时文件与查询脚本已立即删除，未写入仓库、交付文档或聊天正文，也未进入 git（仓库无 git）。若机主希望更保守，可在授权完成后自行轮换 `secrets/siwc` 与 `secrets/terminal` 并同步更新 Valves 与连接（本次未做，避免破坏已配置状态）。
+复核备注：一次只读 SQL 核对把 `openai`/`machines` 连接配置值（内部 key）误输出到 `.local/review/2026-12-25/post-init-ids.txt` 与工具输出；该临时文件与查询脚本已立即删除，未写入仓库、交付文档或聊天正文，也未进入 git（该次复核时还没有 Git 仓库）。若机主希望更保守，可在授权完成后自行轮换 `secrets/siwc` 与 `secrets/terminal` 并同步更新 Valves 与连接（本次未做，避免破坏已配置状态）。
 
 ## 6. 未改项与遗留风险
 

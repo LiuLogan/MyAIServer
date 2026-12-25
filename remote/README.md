@@ -6,7 +6,7 @@
 
 `remote/` 为自托管 Open WebUI（及同构上游服务）提供一条**纯浏览器**的公网入口：
 
-- **零自有域名**：使用 Tailscale 免费个人套餐的 Funnel 能力，公网 URL 形态为 `https://<hostname>.<tailnet>.ts.net/`，无需购买域名、无需备案。
+- **零自有域名**：使用 Tailscale 免费个人套餐的 Funnel 能力，公网 URL 形态为 `https://<hostname>.<tailnet>.ts.net/`，无需自行购买域名，实际开通条件以账号和服务所在地区为准。
 - **外部手机 / 电脑不装任何 App**：访问方只用浏览器打开 URL，Passkey 依托浏览器/系统内置能力（Windows Hello、手机锁屏指纹/面容、浏览器或密码管理器内置 Passkey），不安装 Tailscale 客户端、不安装其他专用应用。
 - **网关自建**：WSL 内运行一个 Python（aiohttp）反向代理网关，前置 WebAuthn/Passkey 多因素认证与路由封禁，通过后才转发到本机 Open WebUI。
 - **免费边界不变**：本模块只接入 Tailscale 免费 Personal 套餐；**不购买服务、不切换 API 计费、不买积分、不改账号消费偏好、不代机主登录**。
@@ -64,20 +64,24 @@ Open WebUI（主项目 compose 服务，webui:8080 映射到 18080）
 - **流程 Cookie**：`owu_remote_flow`，`Path=/__owu_remote`、`HttpOnly`、`SameSite=Lax`、`Max-Age=challenge_ttl`；仅用于一次性 WebAuthn 流程，验证后清除。
 - **会话有效期**：总 TTL 默认 43200 秒（12 小时），空闲超时默认 14400 秒（4 小时）；过期或空闲超时后需重新 Passkey 登录。
 - **挑战（challenge）**：服务端内存保存，一次性消费，默认 300 秒过期；登录/注册流程分离类型。
-- **失败限流**：按来源 IP 滑动窗口，默认 300 秒内失败 10 次返回 429（`OWU_REMOTE_MAX_FAILURES` / `OWU_REMOTE_FAILURE_WINDOW`）。
+- **失败限流**：按解析出的来源地址使用滑动窗口，默认 300 秒内失败 10 次返回 429（`OWU_REMOTE_MAX_FAILURES` / `OWU_REMOTE_FAILURE_WINDOW`）。
+
+默认不信任代理头。经 Funnel 访问时，限流可能合并到同一回环地址。仅在确认本机是专用入口、核对 [Tailscale 1.106.6 转发代码](https://github.com/tailscale/tailscale/blob/v1.106.6/ipn/ipnlocal/serve.go#L1081-L1088) 与当前代理拓扑后，才考虑在 `setup` 或 `funnel-up` 显式加 `-TrustFunnelProxy`。只接受回环对端提供的有效来源地址，仍需真机复核。该开关不授予身份信任。
 
 ### 3.2 请求校验
 
 - **Origin / CSRF**：`/__owu_remote/` 下所有 POST 必须携带 `Origin` 且等于 `OWU_REMOTE_PUBLIC_ORIGIN`，否则 403；缺失 Origin 的自有 POST 不通过 CSRF 校验。
 - **Host 校验**：请求 Host 必须等于公网主机名或回环监听主机，否则 403。
-- **路由封禁**：封禁清单与 [`../gateway/nginx.conf.example`](../gateway/nginx.conf.example) 对齐（大小写不敏感），覆盖连接器/回调、管理界面、函数、公开分享、终端、模型配置、注册等入口；路径先做一次解码与段规范化，重复斜杠折叠后再匹配。绕过样例（`//admin`、`/./admin`、`/foo/../admin`、`/%61dmin`、`/admin%2f..`、`/api/v1/configs%2fmachines`、`/x/%2e%2e/admin` 等）未登录也返回 400/404。
+- **路由封禁**：以 [policy.py](gateway/owu_remote/policy.py) 为准，旧 nginx 示例不参与部署（大小写不敏感），覆盖连接器/回调、管理界面、函数、公开分享、终端、模型配置、注册等入口；仅对路径做有限次迭代解码，排除查询串并拒绝超出上限的编码，重复斜杠折叠后再匹配。绕过样例（`//admin`、`/./admin`、`/foo/../admin`、`/%61dmin`、`/admin%2f..`、`/api/v1/configs%2fmachines`、`/x/%2e%2e/admin` 等）未登录也返回 400/404。
 - **终端路由仍只在 Compose 私网**：本模块不打通 Open Terminal；`terminals?`、`ws/terminals?`、`api/v1/terminals/config` 等在封禁清单内。
 - **响应加固**：HTML 页面带 CSP（`default-src 'none'`、`connect-src 'self'`、`frame-ancestors 'none'` 等）；普通响应带 `Cache-Control: no-store`、`Referrer-Policy: no-referrer`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`；HTTPS 模式下发 HSTS。
 - **Cookie 处理**：转发给上游前剥离网关自身的两个 Cookie；上游回写的 `Set-Cookie` 在 HTTPS 模式下补 `Secure` 与 `SameSite=Lax`（若上游未带）。
 
+对已登录的 Socket.IO 请求，网关先校验公网来源，仅将两种标准 Socket.IO 路径的 Origin 映射至上游的本机值。WebUI 继续限制本机 CORS。网关和 WebUI 使用独立登录，不注入受信邮箱头。
+
 ### 3.3 进程与系统加固
 
-- 网关以专用系统用户 `owu-remote`（`nologin`）运行；systemd 单元启用 `NoNewPrivileges`、`ProtectSystem=strict`、`ProtectHome`、`PrivateTmp`、`PrivateDevices`、内核可调参数/模块/cgroup/时钟保护、命名空间限制、能力边界清空；仅允许读写 `/var/lib/owu-remote`。
+- 网关以专用系统用户 `owu-remote`（`nologin`）运行；systemd 单元启用 `NoNewPrivileges`、`ProtectSystem=strict`、`ProtectHome`、`PrivateTmp`、`LockPersonality`、能力边界清空和地址族限制；仅允许读写 `/var/lib/owu-remote`。
 - 网关只监听回环；不把 18080 或 18443 发布到局域网。
 - 不改动主项目 compose、seccomp、卷隔离；不挂宿主机目录、不加 capability、不启用 privileged。
 
@@ -158,16 +162,17 @@ pwsh -NoProfile -File remote\scripts\remote.ps1 <action> [参数]
 
 | Action | 行为 |
 |---|---|
+| `install` | 仅安装或更新回环网关，不启动登录及 Funnel |
 | `setup` | 安装/更新网关 + Tailscale 软件包 + 登录与 Funnel；串联 5.1–5.3，最后提示 enroll |
 | `status` | 汇总服务/健康/配置/Tailscale/Funnel/最终 URL |
 | `enroll` | 生成一次性 Passkey 注册链接（默认 10 分钟有效） |
 | `funnel-up` | 确保 public origin 已配置并启用 Funnel（443 后台持久化） |
-| `funnel-down` | 关闭 Funnel（`tailscale funnel reset`；网关仍只监听回环，不暴露公网） |
+| `funnel-down` | 仅关闭已核对的本服务 443 映射，冲突时停止 |
 | `reset` | 撤销全部会话与未用注册令牌；`-Purge` 同时清空全部 Passkey |
 | `configure` | 更新 public origin 并重启网关（需 `-PublicOrigin https://<host>.<tailnet>.ts.net`） |
 | `test` | 在 WSL 内运行网关单元测试 |
 | `selftest` | 部署自检：单元测试 + 隔离集成自检 + 已部署服务健康 + 上游健康（信息性） |
-| `uninstall` | 卸载网关（含 funnel reset）；`-Purge` 一并删除状态库与系统用户；不动 Open WebUI 与 Tailscale 包 |
+| `uninstall` | 卸载网关（先检查本服务映射，不全局重置）；`-Purge` 一并删除状态库与系统用户；不动 Open WebUI 与 Tailscale 包 |
 
 可选参数：`-Distro`（WSL 发行版名，默认 `OwuMobile`）、`-Upstream`（默认 `http://127.0.0.1:18080`）、`-Port`（网关监听端口，默认 `18443`）、`-Hostname`（Tailscale 主机名，默认 `owu-mobile`）、`-PublicOrigin`、`-Purge`。
 
@@ -246,6 +251,20 @@ pwsh -NoProfile -File remote\scripts\remote.ps1 <action> [参数]
 
 ## 9. 测试与验收状态
 
+**本轮仅完成代码修复和离线验证。** 机主暂离电脑，运行实例未升级。旧部署的健康检查不能证明新代码已上线。WSL 内从仓库根执行以下命令可分开验证。
+
+```bash
+bash remote/scripts/selftest.sh --offline
+python3 -m unittest discover -s remote/tests_ops
+# 以下仅用于获准恢复部署后，需本机 WebUI 已启动
+bash remote/scripts/selftest.sh
+/opt/owu-remote/venv/bin/python remote/scripts/check-upstream.py --installed
+```
+
+新代码的 65 项单测在 WSL 通过 64 项，缺少 Node 的一项在 Windows 通过。另有 57 项黑盒、16 项隔离集成和 5 项运维检查通过。WSL 没有 Node 时，在项目根目录用 PowerShell 运行 `$env:PYTHONPATH="remote/gateway"; python -m unittest discover -s remote/gateway/tests -p test_pages.py`。脚本测试使用合成浏览器环境。真实 Passkey、已安装版本的 Socket.IO 升级、公网和安卓仍待验证。
+
+### 修复前基线（以下实测只对应原版本）
+
 > 本节只描述本模块的验证层次；**模块工程完成不等于主项目验收通过**。
 
 - **单元测试**：`remote/gateway/tests/`（`test_config`、`test_flow`、`test_policy`、`test_proxy`、`test_websocket`、`test_admin`，含虚拟认证器）；运行方式：`cd remote/gateway && /opt/owu-remote/venv/bin/python -m unittest discover -s tests -v`。2026-12-25 实跑：**55 tests，OK**。
@@ -296,4 +315,3 @@ pwsh -NoProfile -File remote\scripts\remote.ps1 <action> [参数]
 | `remote/scripts/selftest.sh` / `selftest.py` | 部署自检与隔离集成自检 |
 | `remote/docs/DESIGN.md` | 模块设计：端点、环境变量、表结构、状态机、加固与失败模式 |
 | `remote/docs/REUSE.md` | 换机复用、卸载回滚与备份注意事项 |
-| `remote/docs/REUSE.md` | 换机器复用、卸载回滚与备份注意事项 |

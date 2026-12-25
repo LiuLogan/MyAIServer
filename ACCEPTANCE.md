@@ -161,7 +161,7 @@
 | 服务脚本重写 + keepalive | `scripts/service.ps1`；`scripts/owu-mobile-keepalive.sh`（新文件）；`bootstrap.sh` 安装至 `/usr/local/sbin/owu-mobile-keepalive` | 原 `start` 只启 `webui`，`stop` 后 terminal 缺失；缺 Docker 兜底、健康等待与状态展示；需容器保活 | 按 `docs/ops-review.md` S1–S7 重写：`start` 起 `webui`+`terminal`、检查 Docker、写 `/run/owu-mobile-active`、后台 `flock` keepalive、轮询 `/health` ≤180 秒并确认 terminal；`stop` 停两服务并清标记；`status` 输出健康/marker/keepalive。实测 `stop→start→status` 通过 | 恢复旧版 `service.ps1`（仅启 webui；恢复后需手工 `docker compose up -d`）；`pkill -f owu-mobile-keepalive` 并删除 `/usr/local/sbin/owu-mobile-keepalive`，停用时移除 `/run/owu-mobile-active` |
 | 备份/还原加固 | `scripts/backup.sh`；`scripts/bootstrap.sh` 备份清单增 `seccomp/terminal.json` | 原脚本存在 `age -o` 已存在文件风险、二次解密 TOCTOU、链接/类型校验不足、降权缺失等（`docs/ops-review.md` B1–B7） | 采用 ops 审查修正版：私有临时目录 + 硬链接落位 + `sync -f`；配置清单加 `seccomp/terminal.json`；`restore` 单次解密 + 内嵌 Python `tarfile` 白名单/类型/重复/链接校验 + 禁止生产/Docker 目录 + 条件降权 `setpriv 65534` + 原子落位。实测见 `docs/restore.md` 第 5 节 | 恢复旧版 `scripts/backup.sh`（需自行承担 B1–B7 风险；不推荐）；已生成归档不受影响，备份格式兼容 |
 | probe 适配 Codex 0.179 与边界检查 | `scripts/probe.sh` | 0.179 移除了 `codex sandbox linux` 子命令，且独立 `codex sandbox` 默认只读；旧脚本会在沙箱修好后失败且未验证隔离边界 | 改为 `codex sandbox -c sandbox_mode=workspace-write -- ...`，增加 outside/home/network 阻断断言及 webui→terminal 健康/文件列举检查；实测全部通过 | 恢复旧命令（会失败且缺少边界断言，不推荐） |
-| 收尾独立复审修正（2026-12-25） | `scripts/probe.sh`、`scripts/pull.sh`、`scripts/service.ps1`、`gateway/nginx.conf.example`；`README.md`、`ACCEPTANCE.md`、`docs/offline.md`、`docs/callback-check.md` | 4 路并行只读审计 + 主控复核发现：`probe.sh` 网络断言因内层引号被外层 bash 吞掉而空转、沙箱失败也不改退出码；`pull.sh` 静默吞失败；`service.ps1 start` 不校验 keepalive；网关上传上限口径；若干文档与实测不符（keepalive 描述、vendor OK 行数、Python 版本、traffic 用例数等） | `probe.sh` 改 heredoc 传参 + 3 端点网络断言 + 任一失败 `exit 1`；`pull.sh` 镜像不可用 `exit 1`；`service.ps1 start` 追加 `pgrep` 校验（仅告警）；nginx 示例上传上限 `22m` 对齐 `10MB×2`；按实测逐条改文档。复测：`probe.sh` exit 0 同输出、17/8 测试 OK、`service.ps1 start/status` exit 0；详见 `docs/final-review-2026-12-25.md` | 仓库无 git：用 `.local/review/2026-12-25/baseline/files/` 下同名副本恢复；未改 `compose.yaml` / `seccomp/terminal.json` / 数据卷 |
+| 收尾独立复审修正（2026-12-25） | `scripts/probe.sh`、`scripts/pull.sh`、`scripts/service.ps1`、`gateway/nginx.conf.example`；`README.md`、`ACCEPTANCE.md`、`docs/offline.md`、`docs/callback-check.md` | 4 路并行只读审计 + 主控复核发现：`probe.sh` 网络断言因内层引号被外层 bash 吞掉而空转、沙箱失败也不改退出码；`pull.sh` 静默吞失败；`service.ps1 start` 不校验 keepalive；网关上传上限口径；若干文档与实测不符（keepalive 描述、vendor OK 行数、Python 版本、traffic 用例数等） | `probe.sh` 改 heredoc 传参 + 3 端点网络断言 + 任一失败 `exit 1`；`pull.sh` 镜像不可用 `exit 1`；`service.ps1 start` 追加 `pgrep` 校验（仅告警）；nginx 示例上传上限 `22m` 对齐 `10MB×2`；按实测逐条改文档。复测：`probe.sh` exit 0 同输出、17/8 测试 OK、`service.ps1 start/status` exit 0；详见 `docs/final-review-2026-12-25.md` | 当时尚未初始化 Git。旧快照可用 `.local/review/2026-12-25/baseline/files/` 下同名副本恢复；未改 `compose.yaml` / `seccomp/terminal.json` / 数据卷 |
 
 ## 五、待实测补录区（机主初始化/授权后继续填写）
 
@@ -223,3 +223,15 @@ python -B -X utf8 scripts/test_callback.py
 - 隔离配置未改动：`compose.yaml`、`seccomp/terminal.json` 及 `/opt/owu-mobile` 部署副本均未修改；terminal 隔离项与 seccomp 相对 moby 上游的 62 条规则等价性经复审确认。
 - 复审确认并修正：`scripts/probe.sh`、`scripts/pull.sh`、`scripts/service.ps1`、`gateway/nginx.conf.example` 与 README/ACCEPTANCE/docs 中 10 余处与实测不符的文档表述（详见 final-review 第 3、4 节）。
 - **状态提示**：2026-12-25 17:23–17:25 起，主智能体完成了“不需机主点击”的本机上线配置（管理员 `admin@owu-mobile.local`；Functions `chatgpt_connect_owu`/`chatgpt_responses_history`；`/openai/config`；Machine `owu-terminal`；重启 webui 后 `/siwc` 路由就绪）。复核结果：`/api/config` `onboarding=None`、`enable_signup=false`、`enable_login_form=true`；`/siwc/v1/models`（内部 key）503 `ChatGPT is not connected`；`/siwc/admin` 无会话 401；`codex login status` `Not logged in`。**ChatGPT OAuth、Codex 登录、外网 HTTPS+MFA、真机验收仍未完成**；表中 17:00 快照的“管理员尚未创建”等描述仅代表当时状态。
+## 九、2026-12-25 接手复查
+
+接手时 HEAD 为 `f5d4338`，交接文件中提到的三次收尾提交已存在。未改动机主提供的 `CODEX_HANDOFF.md`。按机主最新要求，以下修复只在源码和隔离测试中生效，未升级正在运行的实例。T01–T11 均未新增通过项。
+
+|范围|实际观察与修复|验证和下一步|
+|---|---|---|
+|网关页面|原测试直接调用 API。用合成浏览器执行页面脚本重现 Base64URL 转换和注册确认漏传令牌问题，现已修复。|65 项单测中 WSL 通过 64 项，跳过的 JS 项在 Windows 通过。尚未用实机注册。|
+|连接|修前本机 WebUI 对合成外部 Origin 的 Socket.IO 握手拒绝，临时映射验证可行。新代码只在验证后映射 Socket.IO 的 Origin，隔离 Cookie，收紧写操作与管理路由。|独立黑盒 57 项、隔离集成 16 项通过。正式补丁与上游、Funnel WSS、安卓均待复测。|
+|运维|旧脚本的授权等待可能被当作成功，关闭入口会全局重置映射。现保留 10/11 等待状态并核对映射归属。|5 项离线测试通过，尚未真实登录、启停或回退。|
+|上线前|原复审记录提及内部连接密钥曾出现在工具输出，未确认轮换。|先轮换 SIWC 内部密钥和终端密钥，同步机主本机的连接配置并复测。勿输出密钥。|
+
+复现命令见 [remote 操作说明](remote/README.md#9-测试与验收状态)。回退时按提交逆序撤销相关源码变更，保持公网关闭，保留卷和凭据。现有服务不需要因本次源码提交而回滚。
