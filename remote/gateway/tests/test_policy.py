@@ -41,6 +41,13 @@ BYPASS = [
     "/api/v1/chats/share",
     "/ws/socket.io/../../admin",
     "/x/%2e%2e/admin",
+    # double / triple percent-encoding (security review P1-2)
+    "/%252e%252e/admin",
+    "/api/v1/%252e%252e/admin",
+    "/api/v1/configs%252fmachines",
+    "/api/v1/configs%25252fmachines",
+    "/%252fadmin",
+    "/%252e%252e/%252e%252e/admin",
 ]
 
 ALLOWED = [
@@ -51,6 +58,8 @@ ALLOWED = [
     "/api/chat/completions",
     "/ws/socket.io/",
     "/api/v1/files",
+    # 合法的已编码空格（多轮解码后仍不是封禁路由，不应被误杀）
+    "/api/v1/files/a%2520b",
 ]
 
 
