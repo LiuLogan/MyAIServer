@@ -1,7 +1,7 @@
 # STATUS
 
 - 更新时间：2026-12-25（UTC+8）
-- 分支 / 代码基线：`main` / `227ef13`（T-002 离线实现、审查加固与协作文档；前一基线 `183e675` 含 D-006）
+- 分支 / 代码基线：`main` / `a667365`（HEAD 文档提交；代码实现 `227ef13` T-002 离线实现、审查加固与协作文档；前一基线 `183e675` 含 D-006）
 - 运行/部署状态：本地 Windows WSL2 Docker 的 Open WebUI 0.14.3（`127.0.0.1:18080`）此前健康；薄壳 `shell/` 尚未接入生产入口、未在 WSL 部署；`remote/` 网关已安装但 `public_origin` 未配置（fail-closed）。
 - 测试基线：
   - `shell/`：云主机 `/home/user/MyAIServer/shell`，Python 3.12.11 + aiohttp 3.11.13，`python3 -B -m unittest discover -s tests -v` → **27 项通过**（2026-12-25，T-002 只读会话页 + #12 隔离/并发/重试 + 审查加固回归，离线 mock；登录/隔离 11 项 + 详情/规范化 16 项）。`node --check shell/static/app.js` 通过；独立对抗脚本 69/69、补充探针 14/14 PASS。
