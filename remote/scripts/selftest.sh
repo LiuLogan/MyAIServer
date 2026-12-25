@@ -13,10 +13,11 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 REMOTE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV_PY="/opt/owu-remote/venv/bin/python"
 APP_DIR="/opt/owu-remote/app"
-LISTEN="$( [ -f /etc/owu-remote/gateway.env ] && sed -n 's/^OWU_REMOTE_LISTEN=//p' /etc/owu-remote/gateway.env | tail -n1 || true )"
-LISTEN="${LISTEN:-127.0.0.1:18443}"
-UPSTREAM="$( [ -f /etc/owu-remote/gateway.env ] && sed -n 's/^OWU_REMOTE_UPSTREAM=//p' /etc/owu-remote/gateway.env | tail -n1 || true )"
-UPSTREAM="${UPSTREAM:-http://127.0.0.1:18080}"
+case "$#:${1:-}" in
+  0:) offline=false ;;
+  1:--offline) offline=true ;;
+  *) echo 'usage: selftest.sh [--offline]' >&2; exit 2 ;;
+esac
 
 [ -x "$VENV_PY" ] || { echo "missing venv: $VENV_PY" >&2; exit 1; }
 
@@ -27,8 +28,20 @@ echo "== [2/5] independent black-box tests =="
 ( cd "$REMOTE_DIR/tests" && PYTHONPATH="$REMOTE_DIR/gateway" "$VENV_PY" -m unittest discover -s . )
 
 echo "== [3/5] isolated integration selftest =="
-if [ -d "$APP_DIR/owu_remote" ]; then APP_FOR_TEST="$APP_DIR"; else APP_FOR_TEST="$REMOTE_DIR/gateway"; fi
-"$VENV_PY" "$REMOTE_DIR/scripts/selftest.py" --app-dir "$APP_FOR_TEST" --python "$VENV_PY"
+"$VENV_PY" "$REMOTE_DIR/scripts/selftest.py" --app-dir "$REMOTE_DIR/gateway" --python "$VENV_PY"
+if "$offline"; then
+  echo "OFFLINE_SOURCE_OK"
+  exit 0
+fi
+
+# A healthy old process must not stand in for an uninstalled source change.
+diff -qr --exclude='__pycache__' --exclude='*.pyc' "$REMOTE_DIR/gateway/owu_remote" "$APP_DIR/owu_remote" >/dev/null || {
+  echo 'deployed gateway differs from source, verify installation' >&2; exit 1;
+}
+LISTEN="$(sed -n 's/^OWU_REMOTE_LISTEN=//p' /etc/owu-remote/gateway.env | tail -n1)"
+LISTEN="${LISTEN:-127.0.0.1:18443}"
+UPSTREAM="$(sed -n 's/^OWU_REMOTE_UPSTREAM=//p' /etc/owu-remote/gateway.env | tail -n1)"
+UPSTREAM="${UPSTREAM:-http://127.0.0.1:18080}"
 
 echo "== [4/5] deployed gateway service =="
 active="$(systemctl is-active owu-remote-gateway 2>/dev/null || true)"
