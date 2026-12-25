@@ -83,6 +83,8 @@ def build_upstream(recorder: Recorder) -> web.Application:
         resp = web.Response(text="ok")
         resp.headers.add("Set-Cookie", "token=abc123; Path=/")
         resp.headers.add("Set-Cookie", "theme=dark; Path=/")
+        resp.headers.add("Set-Cookie", "owu_remote_session=discard; Path=/")
+        resp.headers.add("Set-Cookie", "owu_remote_flow=discard; Path=/")
         return resp
 
     async def ws_echo(req: web.Request) -> web.WebSocketResponse:
@@ -106,7 +108,7 @@ def build_upstream(recorder: Recorder) -> web.Application:
             web.get("/redirect", redirect),
             web.get("/set-cookie", set_cookie),
             web.get("/ws/echo", ws_echo),
-            web.view("/{tail:.*}", home),
+            web.route("*", "/{tail:.*}", home),
         ]
     )
     return app

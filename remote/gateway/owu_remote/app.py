@@ -5,16 +5,19 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
+from ipaddress import ip_address
 from urllib.parse import quote, urlparse
 
 from aiohttp import (
-    ClientConnectorError,
+    ClientError,
     ClientSession,
     ClientTimeout,
+    DummyCookieJar,
     web,
     WSMsgType,
 )
 from webauthn.helpers import base64url_to_bytes
+from yarl import URL
 
 from . import pages, webauthn_flow
 from .challenges import ChallengeStore
@@ -115,7 +118,8 @@ def create_app(
     challenges: ChallengeStore | None = None,
     limiter: FailureLimiter | None = None,
 ) -> web.Application:
-    app = web.Application(client_max_size=0)
+    # Only WebAuthn JSON uses Request.read(). Proxy uploads have their own limit.
+    app = web.Application(client_max_size=128 * 1024)
     app["cfg"] = cfg
     app["store"] = store
     app["challenges"] = challenges or ChallengeStore()
@@ -127,7 +131,7 @@ def create_app(
 
     async def _on_startup(_app: web.Application) -> None:
         if _app["owns_session"] and _app["client_session"] is None:
-            _app["client_session"] = ClientSession()
+            _app["client_session"] = ClientSession(cookie_jar=DummyCookieJar())
         # 过期会话/录入令牌只在启动时清理（单进程、单用户；运行期不保留过期哈希）。
         try:
             _app["store"].purge_expired()
@@ -182,39 +186,46 @@ def _client_ip(request: web.Request) -> str:
     appended by the trusted proxy) rather than the spoofable left-most value.
     """
     cfg: Config = request.app["cfg"]
+    peer = request.remote or "unknown"
     if cfg.trust_proxy:
-        hops = [
-            part.strip()
-            for part in request.headers.get("X-Forwarded-For", "").split(",")
-            if part.strip()
-        ]
-        if hops:
-            return hops[-1]
-    return request.remote or "unknown"
+        xff = request.headers.getall("X-Forwarded-For", [])
+        try:
+            if len(xff) == 1 and ip_address(peer).is_loopback:
+                last = xff[0].rsplit(",", 1)[-1].strip()
+                if "%" not in last:
+                    return str(ip_address(last))
+        except ValueError:
+            pass
+    return peer
 
 
 def _host_ok(request: web.Request, cfg: Config) -> bool:
-    host = request.headers.get("Host", "").split(":")[0].strip().lower()
-    if not host:
+    hosts = request.headers.getall("Host", [])
+    if len(hosts) != 1:
         return False
-    return host == cfg.public_host or host == cfg.listen_host
+    authority = hosts[0].strip().lower()
+    if authority == urlparse(cfg.public_origin).netloc.lower():
+        return True
+    # Local health checks and self-tests may target the loopback listener.
+    local = request.transport.get_extra_info("sockname") if request.transport else None
+    host = f"[{cfg.listen_host}]" if ":" in cfg.listen_host else cfg.listen_host
+    return bool(local and authority == f"{host}:{local[1]}")
 
 
 def _origin_ok(request: web.Request, cfg: Config) -> bool:
-    origin = request.headers.get("Origin")
-    if origin is None:
-        return True  # absent Origin is checked separately for own POST (CSRF)
-    return origin == cfg.public_origin
+    origins = request.headers.getall("Origin", [])
+    return not origins or origins == [cfg.public_origin]
 
 
 def _csrf_ok(request: web.Request, cfg: Config) -> bool:
-    origin = request.headers.get("Origin")
-    return origin is not None and origin == cfg.public_origin
+    return _host_ok(request, cfg) and request.headers.getall("Origin", []) == [cfg.public_origin]
 
 
 async def _json_body(request: web.Request) -> dict:
     try:
         body = await request.json()
+    except web.HTTPRequestEntityTooLarge:
+        raise
     except Exception:
         return {}
     return body if isinstance(body, dict) else {}
@@ -250,10 +261,10 @@ async def login_page(request: web.Request) -> web.Response:
         return guard
     cfg: Config = request.app["cfg"]
     next_path = safe_next(request.query.get("next"))
-    if _session(request) is not None:
-        raise web.HTTPFound(next_path)
     if not _host_ok(request, cfg) or not _origin_ok(request, cfg):
         return json_response({"detail": "forbidden"}, status=403)
+    if _session(request) is not None:
+        raise web.HTTPFound(next_path)
     return html_response(pages.login_page(next_path))
 
 
@@ -494,6 +505,9 @@ async def account_page(request: web.Request) -> web.Response:
     guard = _configured_guard(request)
     if guard is not None:
         return guard
+    cfg: Config = request.app["cfg"]
+    if not _host_ok(request, cfg) or not _origin_ok(request, cfg):
+        return json_response({"detail": "forbidden"}, status=403)
     if _session(request) is None:
         raise web.HTTPFound("/__owu_remote/login?next=" + quote("/__owu_remote/account"))
     store: Store = request.app["store"]
@@ -595,22 +609,26 @@ def _filtered_cookie(request: web.Request) -> str | None:
 
 def _build_upstream_headers(request: web.Request, cfg: Config) -> dict[str, str]:
     headers: dict[str, str] = {}
+    excluded = HOP_BY_HOP | {
+        "host", "forwarded", "x-real-ip", "cookie", "remote-user", "proxy-connection",
+        "x-original-url", "x-rewrite-url", "x-user-email", "x-user-name",
+    }
+    for value in request.headers.getall("Connection", []):
+        excluded.update(part.strip().lower() for part in value.split(","))
     for key, value in request.headers.items():
         kl = key.lower()
-        if kl in HOP_BY_HOP or kl.startswith("x-forwarded") or kl == "cookie":
+        if kl in excluded or kl.startswith(("x-forwarded", "x-auth-", "x-remote-",
+                                            "tailscale-", "sec-websocket-")):
             continue
+        # WebUI's Engine.IO server accepts its local origin only. This helper
+        # is called after verifying both the public Origin and the session.
+        if kl == "origin" and request.path in ("/ws/socket.io", "/ws/socket.io/"):
+            value = _upstream_base(cfg)
         headers[key] = value
-    headers["Host"] = cfg.public_host or request.host
+    headers["Host"] = urlparse(cfg.public_origin).netloc
     headers["X-Forwarded-Proto"] = cfg.public_scheme or "http"
-    headers["X-Forwarded-Host"] = cfg.public_host or request.host
-    headers["X-Real-IP"] = request.remote or ""
-    if cfg.trust_proxy:
-        inbound = request.headers.get("X-Forwarded-For", "")
-        hops = [p.strip() for p in inbound.split(",") if p.strip()]
-        rightmost = hops[-1] if hops else ""
-        headers["X-Forwarded-For"] = rightmost or request.remote or ""
-    else:
-        headers["X-Forwarded-For"] = request.remote or ""
+    headers["X-Forwarded-Host"] = headers["Host"]
+    headers["X-Real-IP"] = headers["X-Forwarded-For"] = _client_ip(request)
     cookie = _filtered_cookie(request)
     if cookie:
         headers["Cookie"] = cookie
@@ -619,7 +637,7 @@ def _build_upstream_headers(request: web.Request, cfg: Config) -> dict[str, str]
 
 def _rewrite_location(location: str, cfg: Config) -> str:
     base = _upstream_base(cfg)
-    if location.startswith(base):
+    if location == base or location.startswith(base + "/"):
         return cfg.public_origin + location[len(base):]
     return location
 
@@ -663,7 +681,10 @@ async def proxy_handler(request: web.Request) -> web.StreamResponse:
             raise web.HTTPFound(target)
         return json_response({"detail": "authentication required"}, status=401)
 
-    if request.headers.get("Upgrade", "").lower() == "websocket":
+    websocket = request.headers.get("Upgrade", "").lower() == "websocket"
+    if (websocket or request.method not in ("GET", "HEAD", "OPTIONS")) and not _csrf_ok(request, cfg):
+        return json_response({"detail": "forbidden"}, status=403)
+    if websocket:
         return await _proxy_ws(request)
     return await _proxy_http(request)
 
@@ -672,7 +693,7 @@ async def _proxy_http(request: web.Request) -> web.StreamResponse:
     cfg: Config = request.app["cfg"]
     session: ClientSession = request.app["client_session"]
 
-    upstream_url = _upstream_base(cfg) + request.path_qs
+    upstream_url = URL(_upstream_base(cfg) + request.raw_path, encoded=True)
     headers = _build_upstream_headers(request, cfg)
 
     content_length = request.headers.get("Content-Length")
@@ -706,10 +727,12 @@ async def _proxy_http(request: web.Request) -> web.StreamResponse:
         )
     except _BodyTooLarge:
         return json_response({"detail": "payload too large"}, status=413)
-    except ClientConnectorError:
-        return json_response({"detail": "upstream unavailable"}, status=502)
     except asyncio.TimeoutError:
         return json_response({"detail": "upstream timeout"}, status=504)
+    except ClientError as exc:
+        if isinstance(exc.__cause__, _BodyTooLarge):
+            return json_response({"detail": "payload too large"}, status=413)
+        return json_response({"detail": "upstream unavailable"}, status=502)
 
     resp = web.StreamResponse(status=upstream.status)
     for key, value in upstream.headers.items():
@@ -720,40 +743,50 @@ async def _proxy_http(request: web.Request) -> web.StreamResponse:
             value = _rewrite_location(value, cfg)
         resp.headers[key] = value
     for cookie in upstream.headers.getall("Set-Cookie", []):
+        if cookie.partition("=")[0].strip() in (SESSION_COOKIE, FLOW_COOKIE):
+            continue
         resp.headers.add("Set-Cookie", _harden_cookie(cookie, cfg))
     if cfg.is_https:
         resp.headers["Strict-Transport-Security"] = "max-age=31536000"
     if "X-Content-Type-Options" not in resp.headers:
         resp.headers["X-Content-Type-Options"] = "nosniff"
 
-    await resp.prepare(request)
     try:
+        await resp.prepare(request)
         async for chunk in upstream.content.iter_chunked(65536):
             await resp.write(chunk)
         await resp.write_eof()
-    except (ConnectionError, asyncio.TimeoutError):
-        pass
+    except (ClientError, ConnectionError, asyncio.TimeoutError):
+        # Never report a truncated stream as a successful end of message.
+        if request.transport:
+            request.transport.abort()
+    finally:
+        upstream.close()
     return resp
 
 
-async def _proxy_ws(request: web.Request) -> web.WebSocketResponse:
+async def _proxy_ws(request: web.Request) -> web.StreamResponse:
     cfg: Config = request.app["cfg"]
     session: ClientSession = request.app["client_session"]
-    ws = web.WebSocketResponse(max_msg_size=0, autoping=True)
-    await ws.prepare(request)
-
-    upstream_ws: ClientSession | None = None
     try:
-        upstream_ws = await session.ws_connect(
-            _ws_url(cfg, request.path_qs),
-            headers=_build_upstream_headers(request, cfg),
-            max_msg_size=0,
-            autoping=True,
-            compress=0,
+        upstream_ws = await asyncio.wait_for(
+            session.ws_connect(
+                URL(_ws_url(cfg, request.raw_path), encoded=True),
+                headers=_build_upstream_headers(request, cfg),
+                max_msg_size=cfg.max_body, autoping=True, compress=0,
+            ),
+            timeout=min(30, cfg.upstream_timeout),
         )
-    except ClientConnectorError:
-        await ws.close(code=1011, message=b"upstream unavailable")
-        return ws
+    except asyncio.TimeoutError:
+        return json_response({"detail": "upstream timeout"}, status=504)
+    except ClientError:
+        return json_response({"detail": "upstream unavailable"}, status=502)
+    ws = web.WebSocketResponse(max_msg_size=cfg.max_body, autoping=True)
+    try:
+        await ws.prepare(request)
+    except BaseException:
+        await upstream_ws.close()
+        raise
 
     async def relay(src: web.WebSocketResponse, dst) -> None:
         async for msg in src:
@@ -771,18 +804,24 @@ async def _proxy_ws(request: web.Request) -> web.WebSocketResponse:
                     pass
                 return
 
+    async def watch_session() -> None:
+        store = request.app["store"]
+        token = request.cookies[SESSION_COOKIE]
+        while store.get_session(token, cfg.session_idle, touch=False) is not None:
+            await asyncio.sleep(2)
+        await ws.close(code=1008, message=b"session ended")
+
     tasks = [
+        asyncio.create_task(watch_session()),
         asyncio.create_task(relay(ws, upstream_ws)),
         asyncio.create_task(relay(upstream_ws, ws)),
     ]
-    done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-    for task in pending:
-        task.cancel()
-    for task in done:
-        if task.exception():
-            logger.debug("ws relay error: %s", task.exception())
     try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await upstream_ws.close()
-    except Exception:
-        pass
+        await ws.close()
     return ws

@@ -1,4 +1,5 @@
 import unittest
+import asyncio
 
 from aiohttp import WSMsgType
 
@@ -6,6 +7,14 @@ from helpers import ORIGIN_HEADERS, GatewayIsolatedTest
 
 
 class WebSocketTest(GatewayIsolatedTest):
+    async def test_revocation_terminates_idle_socket(self):
+        await self._enroll()
+        ws = await self.client.ws_connect("/ws/echo", headers=ORIGIN_HEADERS)
+        self.store.revoke_all_sessions()
+        msg = await asyncio.wait_for(ws.receive(), timeout=5)
+        self.assertIn(msg.type, (WSMsgType.CLOSE, WSMsgType.CLOSED))
+        await ws.close()
+
     async def _enroll(self):
         token = self.store.create_enroll_token(self.cfg.enroll_ttl)
         await self.enroll(token)

@@ -1,8 +1,7 @@
 """Path normalization, bypass protection and route policy.
 
-The forbidden-route list mirrors ``gateway/nginx.conf.example`` (case
-insensitive, applied to the normalized path). Malicious-looking paths are
-rejected with 400 before the policy is evaluated.
+The rules are matched case-insensitively against Open WebUI 0.14.3 routes.
+Only the path participates in policy, never the query string.
 """
 
 from __future__ import annotations
@@ -17,8 +16,17 @@ FORBIDDEN_PATTERNS = [
         r"api/v1/auths/admin|api/v1/terminals/config)(?:/|$)",
         re.IGNORECASE,
     ),
-    re.compile(r"^/api/v1/(?:configs|auths/signup)(?:/|$)", re.IGNORECASE),
-    re.compile(r"^/api/v1/chats/(?:share(?:/|$)|[^/]+/share/?$)", re.IGNORECASE),
+    re.compile(r"^/api/v1/(?:configs|pipelines|runtimes|tether|scim|analytics|"
+               r"auths/(?:signup|add|api_key|update/password|mfa/(?:enroll|replace|recovery))|"
+               r"users/[^/]+/(?:update|api_key|sessions|archive|restore)|"
+               r"tools/(?:create|load|export|id/[^/]+/(?:update|delete|valves|toggle))|"
+               r"models/(?:create|import|export|sync|delete|model/(?:update|toggle|delete))"
+               r")(?:/|$)", re.IGNORECASE),
+    re.compile(r"^/api/v1/machines/(?:ssh|local|managed|"
+               r"[^/]+/(?:chats/[^/]+/)?(?:api/)?(?:terminals?|execute|browser|desktop))"
+               r"(?:/|$)", re.IGNORECASE),
+    re.compile(r"^/api/events/webhooks(?:/|$)", re.IGNORECASE),
+    re.compile(r"^/api/v1/chats/(?:shared?|[^/]+/share|[^/]+/clone/shared)(?:/|$)", re.IGNORECASE),
 ]
 
 # Raw (still percent-encoded) sequences that must never reach the upstream.
@@ -37,8 +45,9 @@ def classify_path(raw_path: str) -> tuple[str, str]:
 
     ``raw_path`` should be the request's ``raw_path`` (still percent encoded).
     """
-    if raw_path is None:
+    if not raw_path or not raw_path.startswith("/"):
         return "bad", ""
+    raw_path = raw_path.partition("?")[0]
 
     # 1. Reject obvious bypass markers on the raw path.
     for marker in _MALICIOUS_RAW_MARKERS:
@@ -69,8 +78,10 @@ def classify_path(raw_path: str) -> tuple[str, str]:
         for seg in nxt.split("/"):
             if seg in (".", ".."):
                 return "bad", ""
-        if nxt == current or len(variants) >= 3:
+        if nxt == current:
             break
+        if len(variants) >= 4:
+            return "bad", ""
         current = nxt
         variants.append(current)
 
@@ -89,7 +100,7 @@ def classify_path(raw_path: str) -> tuple[str, str]:
 
 def safe_next(value: str | None) -> str:
     """Validate a ``next`` redirect target: same-site relative path only."""
-    if not value:
+    if not isinstance(value, str) or not value:
         return "/"
     if len(value) > 2048:
         return "/"

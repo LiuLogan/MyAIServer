@@ -181,10 +181,10 @@ class Store:
                 (token_hash, now, now, now + int(ttl)),
             )
 
-    def get_session(self, token: str, idle: int) -> Optional[dict[str, Any]]:
+    def get_session(self, token: str, idle: int, *, touch: bool = True) -> Optional[dict[str, Any]]:
         now = self._clock()
         token_hash = _hash_token(token)
-        with self._lock:
+        with self._lock, self._conn:
             row = self._conn.execute(
                 "SELECT * FROM sessions WHERE token_hash = ?", (token_hash,)
             ).fetchone()
@@ -192,14 +192,15 @@ class Store:
                 return None
             if row["expires_at"] < now or row["last_seen_at"] + idle < now:
                 return None
-            self._conn.execute(
-                "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?",
-                (int(now), token_hash),
-            )
+            if touch:
+                self._conn.execute(
+                    "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?",
+                    (int(now), token_hash),
+                )
         return {
             "token_hash": row["token_hash"],
             "created_at": row["created_at"],
-            "last_seen_at": int(now),
+            "last_seen_at": int(now) if touch else row["last_seen_at"],
             "expires_at": row["expires_at"],
         }
 

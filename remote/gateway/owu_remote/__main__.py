@@ -22,7 +22,8 @@ def main() -> None:
     app = create_app(cfg, store)
 
     async def _run() -> None:
-        runner = web.AppRunner(app)
+        # Access lines include paths, queries and referrers. Do not persist them.
+        runner = web.AppRunner(app, access_log=None)
         await runner.setup()
         site = web.TCPSite(runner, cfg.listen_host, cfg.listen_port)
         await site.start()

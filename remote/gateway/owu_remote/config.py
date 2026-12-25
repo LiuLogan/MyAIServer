@@ -83,6 +83,9 @@ class Config:
             raise ValueError("OWU_REMOTE_UPSTREAM 仅支持 http/https")
         if not up.hostname or not _is_loopback_host(up.hostname):
             raise ValueError("OWU_REMOTE_UPSTREAM 必须指向 loopback 地址")
+        if (up.username is not None or up.password is not None or up.path not in ("", "/")
+                or up.params or up.query or up.fragment or up.port == 0):
+            raise ValueError("OWU_REMOTE_UPSTREAM 必须为不含凭据或路径的回环 origin")
         upstream = up.geturl().rstrip("/")
 
         # --- listen -------------------------------------------------------
@@ -161,6 +164,9 @@ class Config:
         )
         if cfg.session_ttl <= 0 or cfg.session_idle <= 0:
             raise ValueError("会话 TTL/空闲超时必须为正数")
-        if cfg.max_body <= 0:
-            raise ValueError("OWU_REMOTE_MAX_BODY 必须为正数")
+        if min(cfg.max_body, cfg.upstream_timeout, cfg.max_failures, cfg.failure_window,
+               cfg.challenge_ttl, cfg.enroll_ttl) <= 0:
+            raise ValueError("请求和验证限额、超时必须为正数")
+        if cfg.is_https and not (cfg.require_uv and cfg.force_cookie_secure):
+            raise ValueError("HTTPS 必须启用用户验证和上游 Secure Cookie")
         return cfg

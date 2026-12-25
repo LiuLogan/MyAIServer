@@ -27,6 +27,23 @@ FORBIDDEN = [
     "/api/v1/auths/signup",
     "/api/v1/chats/share",
     "/api/v1/chats/abc/share",
+    "/admin?tab=connections",
+    "/api/v1/chats/abc/share?view=full",
+    "/api/v1/chats/shared",
+    "/api/v1/chats/shared/abc/access/update",
+    "/api/v1/auths/add",
+    "/api/v1/auths/api_key",
+    "/api/v1/users/id/api_key/rotate",
+    "/api/v1/machines/ssh/probe",
+    "/api/v1/machines/managed/abc/install",
+    "/api/v1/machines/terminal/desktop/stream",
+    "/api/v1/machines/terminal/chats/chat/api/terminals/abc",
+    "/api/v1/machines/terminal/execute",
+    "/api/v1/pipelines",
+    "/api/v1/runtimes/probe",
+    "/api/v1/tether/connect",
+    "/api/v1/tools/create",
+    "/api/events/webhooks",
 ]
 
 BYPASS = [
@@ -60,6 +77,14 @@ ALLOWED = [
     "/api/v1/files",
     # 合法的已编码空格（多轮解码后仍不是封禁路由，不应被误杀）
     "/api/v1/files/a%2520b",
+    "/api/v1/machines/",
+    "/api/v1/machines/access/check",
+    "/api/v1/machines/terminal/files?path=%2Fhome%2Fuser",
+    "/api/v1/users/user/settings/update",
+    "/api/v1/auths/signin",
+    "/api/v1/auths/signout",
+    "/api/v1/auths/mfa/verify",
+    "/api/v1/tools/",
 ]
 
 
@@ -87,6 +112,7 @@ class PolicyTest(unittest.TestCase):
 
     def test_safe_next(self):
         self.assertEqual(safe_next(None), "/")
+        self.assertEqual(safe_next({"bad": True}), "/")
         self.assertEqual(safe_next(""), "/")
         self.assertEqual(safe_next("/chat/1"), "/chat/1")
         self.assertEqual(safe_next("//evil.example"), "/")

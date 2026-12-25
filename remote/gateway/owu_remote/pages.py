@@ -7,6 +7,7 @@ Chinese copy. The matching CSP is emitted by the application layer.
 from __future__ import annotations
 
 import html
+import json
 from typing import Any
 
 CSP = (
@@ -18,7 +19,7 @@ CSP = (
 _SHARED_JS = r"""
 function b64urlToBuf(b64url){
   var pad='='.repeat((4-(b64url.length%4))%4);
-  var bin=atob(b64url+pad);
+  var bin=atob(b64url.replace(/-/g,'+').replace(/_/g,'/')+pad);
   var buf=new Uint8Array(bin.length);
   for(var i=0;i<bin.length;i++){buf[i]=bin.charCodeAt(i);}
   return buf.buffer;
@@ -113,9 +114,11 @@ def login_page(next_path: str) -> str:
 <button onclick="doLogin()">登录</button>
 <div id="msg"></div>
 """
+    # A script element is raw text, so HTML entities would corrupt query parameters.
+    next_json = json.dumps(next_path).replace("<", "\\u003c")
     script = f"""
 async function doLogin(){{
-  var next={html.escape(next_path, quote=True)!r};
+  var next={next_json};
   try{{
     var a=await postJSON('/__owu_remote/auth/options',{{next:next}});
     if(a.status===409){{showMsg('尚未录入 Passkey，请联系管理员生成录入链接。');return;}}
@@ -142,14 +145,15 @@ def enroll_page() -> str:
 <div id="msg"></div>
 """
     script = r"""
+const token=new URLSearchParams(location.hash.slice(1)).get('token')||'';
+if(location.hash){history.replaceState(null,'',location.pathname);}
 async function doEnroll(){
-  var token=new URLSearchParams(location.hash.slice(1)).get('token')||'';
   var label=document.getElementById('label').value.trim();
   try{
     var a=await postJSON('/__owu_remote/enroll/options',{token:token,label:label});
     if(a.status!==200){showMsg('录入链接无效或已过期。');return;}
     var cred=await navigator.credentials.create({publicKey:prepCreate(a.json.options)});
-    var v=await postJSON('/__owu_remote/enroll/verify',{flow:a.json.flow,
+    var v=await postJSON('/__owu_remote/enroll/verify',{flow:a.json.flow,token:token,
       credential:serializeCreate(cred),label:label});
     if(v.status===200){location.href='/__owu_remote/account';}
     else if(v.status===429){showMsg('尝试次数过多，请稍后再试。');}
