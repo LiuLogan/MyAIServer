@@ -1,0 +1,51 @@
+"""In-memory one-time WebAuthn challenge store.
+
+Each ceremony (login or enrollment) gets a random flow id; the challenge lives
+server-side only and is consumed on first verify. Expired entries are purged
+lazily.
+"""
+
+from __future__ import annotations
+
+import secrets
+import threading
+import time
+from typing import Optional
+
+
+class Challenge:
+    __slots__ = ("flow_id", "kind", "challenge", "expires_at")
+
+    def __init__(self, flow_id: str, kind: str, challenge: bytes, expires_at: float):
+        self.flow_id = flow_id
+        self.kind = kind
+        self.challenge = challenge
+        self.expires_at = expires_at
+
+
+class ChallengeStore:
+    def __init__(self, clock=time.time):
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._items: dict[str, Challenge] = {}
+
+    def create(self, kind: str, challenge: bytes, ttl: int) -> str:
+        flow_id = secrets.token_urlsafe(32)
+        expires_at = self._clock() + int(ttl)
+        with self._lock:
+            self._items[flow_id] = Challenge(flow_id, kind, challenge, expires_at)
+        return flow_id
+
+    def pop(self, flow_id: str, kind: str) -> Optional[Challenge]:
+        now = self._clock()
+        with self._lock:
+            record = self._items.pop(flow_id, None)
+            self._purge_locked(now)
+        if record is None or record.kind != kind or record.expires_at < now:
+            return None
+        return record
+
+    def _purge_locked(self, now: float) -> None:
+        expired = [fid for fid, rec in self._items.items() if rec.expires_at < now]
+        for fid in expired:
+            self._items.pop(fid, None)

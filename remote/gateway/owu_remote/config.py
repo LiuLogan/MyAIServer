@@ -1,0 +1,166 @@
+"""Configuration loading and validation for the owu-remote gateway.
+
+All settings come from environment variables (see module-level constants).
+``Config.from_env`` validates everything up front and raises ``ValueError`` on
+misconfiguration so the gateway fails closed instead of exposing itself.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from urllib.parse import urlparse
+
+LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
+
+DEFAULT_UPSTREAM = "http://127.0.0.1:18080"
+DEFAULT_LISTEN = "127.0.0.1:18443"
+DEFAULT_STATE_DIR = "/var/lib/owu-remote"
+
+
+def _is_loopback_host(host: str) -> bool:
+    return host.strip().lower() in LOOPBACK_HOSTS
+
+
+def _bool(env: dict, key: str, default: bool) -> bool:
+    raw = env.get(key)
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _int(env: dict, key: str, default: int) -> int:
+    raw = env.get(key)
+    if raw is None or raw == "":
+        return default
+    try:
+        return int(str(raw).strip())
+    except ValueError as exc:
+        raise ValueError(f"环境变量 {key} 必须是整数，收到 {raw!r}") from exc
+
+
+@dataclasses.dataclass(frozen=True)
+class Config:
+    """Validated gateway configuration."""
+
+    upstream: str
+    listen_host: str
+    listen_port: int
+    public_origin: str
+    public_host: str
+    public_scheme: str
+    rp_id: str
+    rp_name: str
+    state_dir: str
+    session_ttl: int
+    session_idle: int
+    challenge_ttl: int
+    enroll_ttl: int
+    max_body: int
+    upstream_timeout: int
+    cookie_secure: bool
+    require_uv: bool
+    force_cookie_secure: bool
+    log_level: str
+    max_failures: int
+    failure_window: int
+    trust_proxy: bool
+
+    @property
+    def configured(self) -> bool:
+        """False when no public origin is configured (fail-closed mode)."""
+        return bool(self.public_origin)
+
+    @property
+    def is_https(self) -> bool:
+        return self.public_scheme == "https"
+
+    @classmethod
+    def from_env(cls, env: dict) -> "Config":
+        # --- upstream -----------------------------------------------------
+        upstream = (env.get("OWU_REMOTE_UPSTREAM") or DEFAULT_UPSTREAM).strip()
+        up = urlparse(upstream)
+        if up.scheme not in ("http", "https"):
+            raise ValueError("OWU_REMOTE_UPSTREAM 仅支持 http/https")
+        if not up.hostname or not _is_loopback_host(up.hostname):
+            raise ValueError("OWU_REMOTE_UPSTREAM 必须指向 loopback 地址")
+        upstream = up.geturl().rstrip("/")
+
+        # --- listen -------------------------------------------------------
+        listen = (env.get("OWU_REMOTE_LISTEN") or DEFAULT_LISTEN).strip()
+        if ":" not in listen:
+            raise ValueError("OWU_REMOTE_LISTEN 必须是 host:port")
+        listen_host, _, listen_port_raw = listen.rpartition(":")
+        listen_host = listen_host.strip().lower()
+        if not _is_loopback_host(listen_host):
+            raise ValueError("OWU_REMOTE_LISTEN 只能绑定 loopback 地址，避免误暴露")
+        try:
+            listen_port = int(listen_port_raw)
+        except ValueError as exc:
+            raise ValueError("OWU_REMOTE_LISTEN 端口必须是整数") from exc
+        if not 1 <= listen_port <= 65535:
+            raise ValueError("OWU_REMOTE_LISTEN 端口超出范围")
+
+        # --- public origin ------------------------------------------------
+        public_origin = (env.get("OWU_REMOTE_PUBLIC_ORIGIN") or "").strip()
+        public_host = ""
+        public_scheme = ""
+        rp_id = ""
+        if public_origin:
+            public_origin = public_origin.rstrip("/")
+            po = urlparse(public_origin)
+            if po.scheme not in ("http", "https"):
+                raise ValueError("OWU_REMOTE_PUBLIC_ORIGIN 仅支持 http/https")
+            if po.username or po.password:
+                raise ValueError("OWU_REMOTE_PUBLIC_ORIGIN 不允许携带 userinfo")
+            if po.path not in ("", "/") or po.query or po.fragment:
+                raise ValueError("OWU_REMOTE_PUBLIC_ORIGIN 不允许携带 path/query")
+            if not po.hostname:
+                raise ValueError("OWU_REMOTE_PUBLIC_ORIGIN 缺少主机名")
+            if po.scheme == "http" and not _is_loopback_host(po.hostname):
+                raise ValueError("公网 OWU_REMOTE_PUBLIC_ORIGIN 必须使用 https")
+            public_scheme = po.scheme
+            public_host = po.hostname.lower()
+
+            explicit_rp_id = (env.get("OWU_REMOTE_RP_ID") or "").strip()
+            if explicit_rp_id:
+                if explicit_rp_id != public_host and not public_host.endswith(
+                    "." + explicit_rp_id
+                ):
+                    raise ValueError(
+                        "OWU_REMOTE_RP_ID 必须等于 public host 或为其可注册后缀"
+                    )
+                rp_id = explicit_rp_id
+            else:
+                rp_id = public_host
+
+        rp_name = (env.get("OWU_REMOTE_RP_NAME") or "OwuMobile").strip() or "OwuMobile"
+
+        cfg = cls(
+            upstream=upstream,
+            listen_host=listen_host,
+            listen_port=listen_port,
+            public_origin=public_origin,
+            public_host=public_host,
+            public_scheme=public_scheme,
+            rp_id=rp_id,
+            rp_name=rp_name,
+            state_dir=(env.get("OWU_REMOTE_STATE_DIR") or DEFAULT_STATE_DIR).strip(),
+            session_ttl=_int(env, "OWU_REMOTE_SESSION_TTL", 43200),
+            session_idle=_int(env, "OWU_REMOTE_SESSION_IDLE", 14400),
+            challenge_ttl=_int(env, "OWU_REMOTE_CHALLENGE_TTL", 300),
+            enroll_ttl=_int(env, "OWU_REMOTE_ENROLL_TTL", 600),
+            max_body=_int(env, "OWU_REMOTE_MAX_BODY", 23068672),
+            upstream_timeout=_int(env, "OWU_REMOTE_UPSTREAM_TIMEOUT", 300),
+            cookie_secure=_bool(env, "OWU_REMOTE_COOKIE_SECURE", True),
+            require_uv=_bool(env, "OWU_REMOTE_REQUIRE_UV", True),
+            force_cookie_secure=_bool(env, "OWU_REMOTE_FORCE_COOKIE_SECURE", True),
+            log_level=(env.get("OWU_REMOTE_LOG_LEVEL") or "INFO").strip().upper(),
+            max_failures=_int(env, "OWU_REMOTE_MAX_FAILURES", 10),
+            failure_window=_int(env, "OWU_REMOTE_FAILURE_WINDOW", 300),
+            trust_proxy=_bool(env, "OWU_REMOTE_TRUST_PROXY", False),
+        )
+        if cfg.session_ttl <= 0 or cfg.session_idle <= 0:
+            raise ValueError("会话 TTL/空闲超时必须为正数")
+        if cfg.max_body <= 0:
+            raise ValueError("OWU_REMOTE_MAX_BODY 必须为正数")
+        return cfg
