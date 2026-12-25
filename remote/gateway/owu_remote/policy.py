@@ -49,25 +49,42 @@ def classify_path(raw_path: str) -> tuple[str, str]:
     if _has_control_char(raw_path):
         return "bad", ""
 
-    # 2. Decode once, then inspect the decoded path.
-    decoded = unquote(raw_path)
-    if "\\" in decoded or _has_control_char(decoded):
-        return "bad", ""
-
-    segments = decoded.split("/")
-    for seg in segments:
-        if seg in (".", ".."):
+    # 2. Decode iteratively (defence in depth against double/triple encoding such
+    # as %252e%252e or %252f): every decoded layer must be free of bypass
+    # markers, and forbidden-route matching runs on every layer.  The raw path
+    # is forwarded to the upstream unchanged, so a layer that only appears
+    # after one or two more decodes is exactly where an upstream router could
+    # see a banned path.
+    variants: list[str] = [raw_path]
+    current = raw_path
+    while True:
+        nxt = unquote(current)
+        if (
+            "\\" in nxt
+            or _has_control_char(nxt)
+            or _ENCODED_SLASH.search(nxt)
+            or _ENCODED_BACKSLASH.search(nxt)
+        ):
             return "bad", ""
+        for seg in nxt.split("/"):
+            if seg in (".", ".."):
+                return "bad", ""
+        if nxt == current or len(variants) >= 3:
+            break
+        current = nxt
+        variants.append(current)
 
-    # 3. Fold repeated slashes; match policy against both variants.
-    folded_raw = re.sub(r"/+", "/", raw_path).lower()
-    folded_decoded = re.sub(r"/+", "/", decoded).lower()
+    decoded = current
+
+    # 3. Fold repeated slashes; match policy against every decoded variant.
+    folded_variants = [re.sub(r"/+", "/", v).lower() for v in variants]
 
     for pattern in FORBIDDEN_PATTERNS:
-        if pattern.match(folded_raw) or pattern.match(folded_decoded):
-            return "forbidden", folded_decoded
+        for folded in folded_variants:
+            if pattern.match(folded):
+                return "forbidden", re.sub(r"/+", "/", decoded).lower()
 
-    return "ok", folded_decoded
+    return "ok", re.sub(r"/+", "/", decoded).lower()
 
 
 def safe_next(value: str | None) -> str:

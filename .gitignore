@@ -1,6 +1,12 @@
 /.env
-/.local/
+/.env.*
+!/.env.example
+.local/
+secrets/
 /backups/
 *.age
 *.key
+*.pem
+*.crt
+*.p12
 __pycache__/

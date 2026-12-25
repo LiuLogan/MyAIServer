@@ -22,6 +22,9 @@ class FailureLimiter:
             if not dq:
                 return False
             self._prune_locked(dq, now)
+            if not dq:
+                self._events.pop(ip, None)
+                return False
             return len(dq) >= self._max
 
     def record(self, ip: str) -> None:

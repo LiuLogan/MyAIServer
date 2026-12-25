@@ -120,12 +120,21 @@ def create_app(
     app["store"] = store
     app["challenges"] = challenges or ChallengeStore()
     app["limiter"] = limiter or FailureLimiter(cfg.max_failures, cfg.failure_window)
-    if client_session is None:
-        app["client_session"] = ClientSession()
-        app["owns_session"] = True
-    else:
-        app["client_session"] = client_session
-        app["owns_session"] = False
+    # ClientSession 必须在事件循环已运行时创建，因此在 on_startup 里惰性创建
+    # （aiohttp 3.x 的 ClientSession() 构造器会调用 asyncio.get_running_loop()）。
+    app["client_session"] = client_session
+    app["owns_session"] = client_session is None
+
+    async def _on_startup(_app: web.Application) -> None:
+        if _app["owns_session"] and _app["client_session"] is None:
+            _app["client_session"] = ClientSession()
+        # 过期会话/录入令牌只在启动时清理（单进程、单用户；运行期不保留过期哈希）。
+        try:
+            _app["store"].purge_expired()
+        except Exception:  # pragma: no cover - maintenance best effort
+            logger.warning("purge_expired failed", exc_info=True)
+
+    app.on_startup.append(_on_startup)
 
     app.add_routes(
         [
@@ -163,6 +172,24 @@ def _session(request: web.Request) -> dict | None:
 
 
 def _client_ip(request: web.Request) -> str:
+    """Rate-limit key.
+
+    Default (``trust_proxy=False``): the direct peer address, so inbound
+    X-Forwarded-For cannot be spoofed.  Behind the Tailscale Funnel hop this is
+    the loopback tailscaled address for every public client, which makes the
+    bucket global; enable ``OWU_REMOTE_TRUST_PROXY`` only after confirming the
+    Funnel hop overwrites/appends XFF, and take the right-most hop (the one
+    appended by the trusted proxy) rather than the spoofable left-most value.
+    """
+    cfg: Config = request.app["cfg"]
+    if cfg.trust_proxy:
+        hops = [
+            part.strip()
+            for part in request.headers.get("X-Forwarded-For", "").split(",")
+            if part.strip()
+        ]
+        if hops:
+            return hops[-1]
     return request.remote or "unknown"
 
 
@@ -321,6 +348,9 @@ async def logout(request: web.Request) -> web.Response:
     guard = _configured_guard(request)
     if guard is not None:
         return guard
+    cfg: Config = request.app["cfg"]
+    if not _csrf_ok(request, cfg):
+        return json_response({"detail": "forbidden"}, status=403)
     store: Store = request.app["store"]
     token = request.cookies.get(SESSION_COOKIE)
     if token:
@@ -334,6 +364,11 @@ async def logout_all(request: web.Request) -> web.Response:
     guard = _configured_guard(request)
     if guard is not None:
         return guard
+    cfg: Config = request.app["cfg"]
+    if not _csrf_ok(request, cfg):
+        return json_response({"detail": "forbidden"}, status=403)
+    if _session(request) is None:
+        return json_response({"detail": "authentication required"}, status=401)
     store: Store = request.app["store"]
     store.revoke_all_sessions()
     resp = json_response({"ok": True})
@@ -475,8 +510,7 @@ async def account_passkey_options(request: web.Request) -> web.Response:
     if not _csrf_ok(request, cfg):
         return json_response({"detail": "forbidden"}, status=403)
 
-    body = await _json_body(request)
-    _sanitize_label(body.get("label"))
+    await _json_body(request)
     challenge = secrets.token_bytes(32)
     flow = request.app["challenges"].create("enroll", challenge, cfg.challenge_ttl)
     credentials = request.app["store"].list_credentials()
@@ -572,8 +606,9 @@ def _build_upstream_headers(request: web.Request, cfg: Config) -> dict[str, str]
     headers["X-Real-IP"] = request.remote or ""
     if cfg.trust_proxy:
         inbound = request.headers.get("X-Forwarded-For", "")
-        first = inbound.split(",")[0].strip() if inbound else ""
-        headers["X-Forwarded-For"] = first or request.remote or ""
+        hops = [p.strip() for p in inbound.split(",") if p.strip()]
+        rightmost = hops[-1] if hops else ""
+        headers["X-Forwarded-For"] = rightmost or request.remote or ""
     else:
         headers["X-Forwarded-For"] = request.remote or ""
     cookie = _filtered_cookie(request)
