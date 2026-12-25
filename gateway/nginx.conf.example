@@ -1,4 +1,5 @@
-# 仅审阅，勿直接启用；TLS/MFA 占位须替换，并按 OWUI 版本复核受限路由
+# 旧网关示意，仅供审阅。实际入口为 remote/，勿与其串联或直接启用。
+# TLS/MFA 均为占位，路由规则不随 remote/ 同步。
 map $http_origin $origin_ok {
     default 0;
     "" 1;
