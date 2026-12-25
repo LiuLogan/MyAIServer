@@ -19,6 +19,10 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+class CredentialExistsError(Exception):
+    """Raised when a credential with the same credential_id is already stored."""
+
+
 class Store:
     def __init__(self, state_dir: str, clock=time.time):
         self._clock = clock
@@ -93,26 +97,29 @@ class Store:
         prefix = self.prefix_for(credential_id)
         transports_text = ",".join(transports) if transports else None
         with self._lock, self._conn:
-            self._conn.execute(
-                """
-                INSERT INTO credentials
-                    (id_prefix, credential_id, public_key, sign_count, label,
-                     transports, device_type, backed_up, created_at, last_used_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    prefix,
-                    credential_id,
-                    public_key,
-                    int(sign_count),
-                    label,
-                    transports_text,
-                    device_type,
-                    1 if backed_up else 0,
-                    now,
-                    now,
-                ),
-            )
+            try:
+                self._conn.execute(
+                    """
+                    INSERT INTO credentials
+                        (id_prefix, credential_id, public_key, sign_count, label,
+                         transports, device_type, backed_up, created_at, last_used_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        prefix,
+                        credential_id,
+                        public_key,
+                        int(sign_count),
+                        label,
+                        transports_text,
+                        device_type,
+                        1 if backed_up else 0,
+                        now,
+                        now,
+                    ),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise CredentialExistsError("credential already exists") from exc
         return prefix
 
     def list_credentials(self) -> list[dict[str, Any]]:

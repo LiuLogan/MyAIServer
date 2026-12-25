@@ -24,7 +24,7 @@ from .challenges import ChallengeStore
 from .config import Config
 from .policy import classify_path, safe_next
 from .ratelimit import FailureLimiter
-from .store import Store
+from .store import CredentialExistsError, Store
 from .webauthn_flow import FlowError
 
 SESSION_COOKIE = "owu_remote_session"
@@ -472,21 +472,28 @@ async def enroll_verify(request: web.Request) -> web.Response:
     except FlowError:
         return _fail()
 
+    # 同一 credential_id 只允许登记一次；在消费录入令牌前先拦，避免白烧令牌。
+    if store.get_credential_by_id(result.credential_id) is not None:
+        return json_response({"detail": "credential already exists"}, status=409)
+
     if not store.consume_enroll_token(token):
         return _fail(403)
 
     transports = credential.get("response", {}).get("transports") or []
     if not isinstance(transports, list):
         transports = []
-    store.add_credential(
-        credential_id=result.credential_id,
-        public_key=result.credential_public_key,
-        sign_count=result.sign_count,
-        label=label or "passkey",
-        transports=[str(t) for t in transports],
-        device_type=getattr(result.credential_device_type, "value", None),
-        backed_up=bool(result.credential_backed_up),
-    )
+    try:
+        store.add_credential(
+            credential_id=result.credential_id,
+            public_key=result.credential_public_key,
+            sign_count=result.sign_count,
+            label=label or "passkey",
+            transports=[str(t) for t in transports],
+            device_type=getattr(result.credential_device_type, "value", None),
+            backed_up=bool(result.credential_backed_up),
+        )
+    except CredentialExistsError:
+        return json_response({"detail": "credential already exists"}, status=409)
 
     session_token = secrets.token_urlsafe(32)
     store.create_session(session_token, cfg.session_ttl)
@@ -567,15 +574,18 @@ async def account_passkey_verify(request: web.Request) -> web.Response:
     transports = credential.get("response", {}).get("transports") or []
     if not isinstance(transports, list):
         transports = []
-    store.add_credential(
-        credential_id=result.credential_id,
-        public_key=result.credential_public_key,
-        sign_count=result.sign_count,
-        label=label or "passkey",
-        transports=[str(t) for t in transports],
-        device_type=getattr(result.credential_device_type, "value", None),
-        backed_up=bool(result.credential_backed_up),
-    )
+    try:
+        store.add_credential(
+            credential_id=result.credential_id,
+            public_key=result.credential_public_key,
+            sign_count=result.sign_count,
+            label=label or "passkey",
+            transports=[str(t) for t in transports],
+            device_type=getattr(result.credential_device_type, "value", None),
+            backed_up=bool(result.credential_backed_up),
+        )
+    except CredentialExistsError:
+        return json_response({"detail": "credential already exists"}, status=409)
     return json_response({"ok": True})
 
 
