@@ -3,6 +3,7 @@
 个人自托管的 Open WebUI + Open Terminal（Codex CLI）服务，运行在 Windows 11 的专用 WSL2 发行版 `OwuMobile` 与 Docker Compose 中。手机或电脑浏览器只访问自建服务；GPT 走 ChatGPT 订阅的官方 Sign in with ChatGPT 授权，Codex CLI 走 ChatGPT 登录；不切换独立计费 API、不购买积分、不开启超额付费。
 
 - 规格来源：`SPEC-OpenWebUI.md`（v1.0，实施规格）；逐项验收与未测项见 [`ACCEPTANCE.md`](ACCEPTANCE.md)。
+- 薄前端壳：`shell/`（方案 A：用户名 + 密码登录、映射独立 Open WebUI 用户、只读对话列表），说明与运行方式见 [`shell/README.md`](shell/README.md)。
 - 更新：2026-12-25 17:36（状态表已含 17:23 起主智能体完成的本机无点击上线配置；完整复审与复测见 `docs/final-review-2026-12-25.md`，机主剩余步骤见 `HANDOFF.md`）。
 
 ## 1. 当前状态

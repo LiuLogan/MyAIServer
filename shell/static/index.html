@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>OwuMobile</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <div class="brand">OwuMobile</div>
+      <div id="user-box" class="user-box" hidden>
+        <span id="current-user"></span>
+        <button id="logout" type="button" class="link">退出</button>
+      </div>
+    </header>
+
+    <section id="auth-view" aria-label="登录或注册">
+      <h1>进入</h1>
+      <p class="hint">用户名只用于区分各自的对话；密码只需在本设备输入一次。</p>
+      <form id="auth-form">
+        <label>用户名
+          <input id="username" name="username" autocomplete="username" required minlength="2" maxlength="32">
+        </label>
+        <label>密码
+          <input id="password" name="password" type="password" autocomplete="current-password" required minlength="4" maxlength="128">
+        </label>
+        <div class="actions">
+          <button type="submit" class="primary">登录</button>
+          <button type="button" id="register-btn">注册新用户</button>
+        </div>
+        <p id="auth-error" class="error" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="app-view" aria-label="对话列表" hidden>
+      <div class="section-head">
+        <h2>我的对话</h2>
+        <button id="refresh" type="button">刷新</button>
+      </div>
+      <p id="chats-error" class="error" role="alert"></p>
+      <ul id="chat-list" class="chat-list"></ul>
+      <p id="empty" class="muted" hidden>还没有对话</p>
+    </section>
+  </main>
+  <script src="/assets/app.js"></script>
+</body>
+</html>
