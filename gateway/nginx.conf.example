@@ -1,0 +1,93 @@
+# 仅审阅，勿直接启用；TLS/MFA 占位须替换，并按 OWUI 版本复核受限路由
+map $http_origin $origin_ok {
+    default 0;
+    "" 1;
+    "https://chat.example.invalid" 1;
+}
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    "" close;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name chat.example.invalid;
+
+    ssl_certificate     /etc/nginx/tls/chat.example.invalid.fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/chat.example.invalid.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    if ($host != chat.example.invalid) { return 403; }
+    access_log off;
+    error_log /dev/null crit;
+    # 上传体上限：按 FILE_MAX_SIZE(10MB) × FILE_MAX_COUNT(2) + 少量 multipart 余量；改动 compose 上传上限时同步。
+    client_max_body_size 22m;
+
+    if ($origin_ok = 0) { return 403; }
+
+    auth_request /_mfa_verify;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_next_upstream off;
+    proxy_connect_timeout 300s;
+    proxy_send_timeout 300s;
+    proxy_read_timeout 300s;
+    proxy_cookie_flags ~ secure samesite=lax;
+
+    location = /_mfa_verify {
+        internal;
+        auth_request off;
+
+        # 默认拒绝；配置本人 MFA 时删除下一行并启用 proxy_pass
+        return 403;
+        # proxy_pass https://mfa.example.invalid/verify;
+
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host mfa.example.invalid;
+        proxy_set_header Cookie "gateway_session=$cookie_gateway_session";
+        proxy_set_header Authorization "";
+        proxy_ssl_server_name on;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        # MFA 仅使用约定的独立会话 cookie，禁止转发 WebUI 的登录令牌。
+        proxy_set_header X-Original-URI $uri;
+        proxy_set_header X-Original-Method $request_method;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+
+    # 禁止 OAuth 回调、管理界面、函数、公开分享及外部终端入口
+    location ~* ^/(?:siwc|api/(?:v1/)?siwc|auth/callback|admin|api/v1/functions|s|api/v1/shares|terminals?|ws/terminals?|openai/(?:config|verify)|ollama|api/v1/auths/admin|api/v1/terminals/config)(?:/|$) {
+        return 404;
+    }
+
+    # 禁止连接、直连、工具服务器及终端配置管理
+    location ~* ^/api/v1/(?:configs|auths/signup)(?:/|$) {
+        return 404;
+    }
+
+    # 禁止创建、读取公开聊天分享；普通聊天不受影响
+    location ~* ^/api/v1/chats/(?:share(?:/|$)|[^/]+/share/?$) {
+        return 404;
+    }
+
+    location /ws/socket.io/ {
+        proxy_pass http://127.0.0.1:18080;
+    }
+
+    # 保留正常应用登录、会话和聊天代理
+    location / {
+        proxy_pass http://127.0.0.1:18080;
+    }
+}

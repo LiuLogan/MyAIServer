@@ -1,0 +1,109 @@
+name: owu_mobile
+services:
+  webui:
+    image: ${WEBUI_IMAGE:?use images.lock}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18080:8080"
+    command: [bash, start.sh, --workers, "1", --no-access-log]
+    environment:
+      WEBUI_AUTH: "true"
+      WEBUI_SECRET_KEY_FILE: /run/secrets/webui
+      WEBUI_URL: ${ORIGIN:?set ORIGIN}
+      CORS_ALLOW_ORIGIN: ${ORIGIN}
+      WEBUI_SESSION_COOKIE_SECURE: "${COOKIE_SECURE:?set COOKIE_SECURE}"
+      WEBUI_AUTH_COOKIE_SECURE: "${COOKIE_SECURE}"
+      WEBUI_AUTH_COOKIE_SAME_SITE: lax
+      UVICORN_WORKERS: "1"
+      ENABLE_SIGNUP: "false"
+      ENABLE_COMMUNITY_SHARING: "false"
+      USER_PERMISSIONS_CHAT_SHARE: "false"
+      ENABLE_API_KEYS: "false"
+      ENABLE_MEMORIES: "true"
+      ENABLE_MEMORY_BACKGROUND_REVIEW: "false"
+      ENABLE_OLLAMA_API: "false"
+      OPENAI_API_BASE_URLS: http://127.0.0.1:8080/siwc/v1
+      OPENAI_API_KEYS: ""
+      ENABLE_CODE_EXECUTION: "false"
+      ENABLE_CODE_INTERPRETER: "false"
+      ENABLE_TITLE_GENERATION: "false"
+      ENABLE_TAGS_GENERATION: "false"
+      ENABLE_FOLLOW_UP_GENERATION: "false"
+      ENABLE_FUNCTIONS: "true"
+      ENABLE_VERSION_UPDATE_CHECK: "false"
+      ENABLE_AUDIT_LOGS_FILE: "false"
+      AUDIT_LOG_LEVEL: NONE
+      GLOBAL_LOG_LEVEL: WARNING
+      RAG_EMBEDDING_MODEL_AUTO_UPDATE: "false"
+      WHISPER_MODEL_AUTO_UPDATE: "false"
+      HF_HUB_OFFLINE: "1"
+      FILE_MAX_SIZE: "10"
+      FILE_MAX_COUNT: "2"
+      DO_NOT_TRACK: "true"
+    volumes:
+      - data:/app/backend/data
+    secrets: [webui]
+    networks: [private]
+    logging:
+      driver: none
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 6
+      start_period: 100s
+
+  terminal:
+    image: ${TERMINAL_IMAGE:?use images.lock}
+    restart: unless-stopped
+    user: "1000:1000"
+    working_dir: /home/user/project
+    read_only: true
+    cap_drop: [ALL]
+    # 定向 seccomp 配置见 seccomp/README.md，仅增加 bwrap 所需的命名空间与挂载系统调用。
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./seccomp/terminal.json
+    # Use the ordinary interpreter, without the image's setgid-capable wrapper.
+    entrypoint: ["/usr/bin/tini", "--", "/usr/local/bin/python3", "/usr/local/bin/open-terminal"]
+    command: ["run"]
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 384
+    environment:
+      HOME: /home/user
+      CODEX_HOME: /home/user/.codex
+      OPEN_TERMINAL_API_KEY_FILE: /run/secrets/terminal
+      OPEN_TERMINAL_ENABLE_NOTEBOOKS: "false"
+      OPEN_TERMINAL_BROWSER_NO_SANDBOX: "false"
+      OPEN_TERMINAL_LOG_DIR: /tmp/ot-logs
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+      - /home/user:uid=1000,gid=1000,mode=0700,size=128m
+    volumes:
+      - project:/home/user/project
+      - codex:/home/user/.codex
+      - ./guard.txt:/opt/outside.txt:ro
+    secrets: [terminal]
+    networks: [private]
+    logging:
+      driver: none
+
+networks:
+  private:
+    driver: bridge
+secrets:
+  webui:
+    file: ./secrets/webui
+  terminal:
+    file: ./secrets/terminal
+volumes:
+  data:
+    external: true
+    name: owu_mobile_data
+  project:
+    external: true
+    name: owu_mobile_project
+  codex:
+    external: true
+    name: owu_mobile_codex

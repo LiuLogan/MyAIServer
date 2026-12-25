@@ -1,0 +1,188 @@
+[
+  {
+    "id": "62472ec9aeb047f89b975caf6f3a1c6c",
+    "title": "周末出行建议（合成）",
+    "create_time": 1798183475.8113067,
+    "update_time": 1798183477.8113067,
+    "mapping": {
+      "1ce3b6c5b8734eaea506ef430ac78c8a": {
+        "id": "1ce3b6c5b8734eaea506ef430ac78c8a",
+        "message": null,
+        "parent": null,
+        "children": [
+          "7ed93768e01f427792a24d395260f18f"
+        ]
+      },
+      "7ed93768e01f427792a24d395260f18f": {
+        "id": "7ed93768e01f427792a24d395260f18f",
+        "message": {
+          "id": "7ed93768e01f427792a24d395260f18f",
+          "author": {
+            "role": "user",
+            "name": null,
+            "metadata": {}
+          },
+          "create_time": 1798183475.8113067,
+          "update_time": null,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "周末想带家人去公园走走，请给我两个建议。"
+            ]
+          },
+          "status": "finished_successfully",
+          "end_turn": true,
+          "weight": 1.0,
+          "metadata": {},
+          "recipient": "all"
+        },
+        "parent": "1ce3b6c5b8734eaea506ef430ac78c8a",
+        "children": [
+          "e0c70d9778c7440c8d1f747d807d0632",
+          "6ee14cfb87dc403db394ce79399c718a"
+        ]
+      },
+      "e0c70d9778c7440c8d1f747d807d0632": {
+        "id": "e0c70d9778c7440c8d1f747d807d0632",
+        "message": {
+          "id": "e0c70d9778c7440c8d1f747d807d0632",
+          "author": {
+            "role": "assistant",
+            "name": null,
+            "metadata": {}
+          },
+          "create_time": 1798183476.8113067,
+          "update_time": null,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "建议一，上午去玄武湖，湖边步道人少，适合推婴儿车散步。"
+            ]
+          },
+          "status": "finished_successfully",
+          "end_turn": true,
+          "weight": 1.0,
+          "metadata": {
+            "message_type": "next",
+            "model_slug": "gpt-4o"
+          },
+          "recipient": "all"
+        },
+        "parent": "7ed93768e01f427792a24d395260f18f",
+        "children": []
+      },
+      "6ee14cfb87dc403db394ce79399c718a": {
+        "id": "6ee14cfb87dc403db394ce79399c718a",
+        "message": {
+          "id": "6ee14cfb87dc403db394ce79399c718a",
+          "author": {
+            "role": "assistant",
+            "name": null,
+            "metadata": {}
+          },
+          "create_time": 1798183477.8113067,
+          "update_time": null,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "建议二，下午去绿博园，草坪开阔，适合野餐和拍照。"
+            ]
+          },
+          "status": "finished_successfully",
+          "end_turn": true,
+          "weight": 1.0,
+          "metadata": {
+            "message_type": "next",
+            "model_slug": "gpt-4o"
+          },
+          "recipient": "all"
+        },
+        "parent": "7ed93768e01f427792a24d395260f18f",
+        "children": []
+      }
+    },
+    "moderation_results": [],
+    "current_node": "6ee14cfb87dc403db394ce79399c718a",
+    "plugin_ids": null,
+    "conversation_id": "62472ec9aeb047f89b975caf6f3a1c6c",
+    "conversation_template_id": null,
+    "gizmo_id": null,
+    "is_archived": false,
+    "is_starred": null,
+    "safe_urls": [],
+    "default_model_slug": "gpt-4o",
+    "conversation_origin": null,
+    "voice": null,
+    "async_status": null,
+    "disabled_tool_ids": []
+  },
+  {
+    "id": "0619347eb818495ba67903834b2d6164",
+    "title": "纯图片消息（合成）",
+    "create_time": 1798183475.8113067,
+    "update_time": 1798183475.8113067,
+    "mapping": {
+      "c3327bc5835b44d7baeeabb5cd0f1e90": {
+        "id": "c3327bc5835b44d7baeeabb5cd0f1e90",
+        "message": null,
+        "parent": null,
+        "children": [
+          "6aa55816ed554911a1bbe9bf89f103f9"
+        ]
+      },
+      "6aa55816ed554911a1bbe9bf89f103f9": {
+        "id": "6aa55816ed554911a1bbe9bf89f103f9",
+        "message": {
+          "id": "6aa55816ed554911a1bbe9bf89f103f9",
+          "author": {
+            "role": "user",
+            "name": null,
+            "metadata": {}
+          },
+          "create_time": 1798183475.8113067,
+          "update_time": null,
+          "content": {
+            "content_type": "multimodal_text",
+            "parts": [
+              {
+                "content_type": "image_asset_pointer",
+                "asset_pointer": "file-service://file-9cb1a903ca264e67bfee33c4b75dfa45",
+                "size_bytes": 102400,
+                "width": 512,
+                "height": 512,
+                "fovea": null,
+                "metadata": {
+                  "dalle": null,
+                  "gizmo": null,
+                  "emcs_placeholder": null,
+                  "synthetic_image_placeholder": null
+                }
+              }
+            ]
+          },
+          "status": "finished_successfully",
+          "end_turn": true,
+          "weight": 1.0,
+          "metadata": {},
+          "recipient": "all"
+        },
+        "parent": "c3327bc5835b44d7baeeabb5cd0f1e90",
+        "children": []
+      }
+    },
+    "moderation_results": [],
+    "current_node": "6aa55816ed554911a1bbe9bf89f103f9",
+    "plugin_ids": null,
+    "conversation_id": "0619347eb818495ba67903834b2d6164",
+    "conversation_template_id": null,
+    "gizmo_id": null,
+    "is_archived": false,
+    "is_starred": null,
+    "safe_urls": [],
+    "default_model_slug": "gpt-4o",
+    "conversation_origin": null,
+    "voice": null,
+    "async_status": null,
+    "disabled_tool_ids": []
+  }
+]

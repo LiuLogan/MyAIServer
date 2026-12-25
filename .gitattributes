@@ -1,0 +1,5 @@
+* text=auto eol=lf
+vendor/*.py -text
+vendor/LICENSE -text
+*.png binary
+*.pdf binary

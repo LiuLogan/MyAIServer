@@ -1,0 +1,6 @@
+/.env
+/.local/
+/backups/
+*.age
+*.key
+__pycache__/
