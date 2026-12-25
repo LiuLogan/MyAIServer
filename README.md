@@ -177,14 +177,14 @@ pwsh -NoProfile -File scripts\service.ps1 start
 - **记忆**：使用 Open WebUI 自有记忆（`ENABLE_MEMORIES=true`，后台自动复盘关闭），在设置中增删改查/关闭；与官方 ChatGPT 记忆相互独立。
 - **历史导入**：在电脑侧备份后用 Open WebUI 的聊天导入功能导入官方导出包 `conversations.json` 的副本（`samples/conversations.json` 可用于预演）；保留中文正文、可转换的分支与当前分支，纯图片条目跳过并记入报告；重复导入可能产生副本，不修改原账号，不覆盖已有会话。服务内导入与跨端同步（T04）待登录后实测。
 - **会话归属**：新会话保存在本机 `owu_mobile_data` 卷的 Open WebUI 数据库中，不出现在官方 ChatGPT App 历史里。
-- **手机入口**：外网 HTTPS+MFA 入口尚未具备（无可用域名/获准网关，`gateway/nginx.conf.example` 仅为示例且 `_mfa_verify` 默认 403）。在入口就绪前只使用电脑本机 `http://127.0.0.1:18080`；就绪后手机验收步骤见 [`docs/mobile.md`](docs/mobile.md)，流量测量见 [`docs/traffic.csv`](docs/traffic.csv) 与 `scripts/traffic.py`。
+- **手机入口（remote 模块，2026-12-25 已部署，待机主授权）**：采用零域名、纯浏览器、免费的 `Tailscale Funnel (HTTPS 443) → 本机 127.0.0.1:18443 WebAuthn/Passkey 网关 → 127.0.0.1:18080 Open WebUI` 链路；网关代码/部署脚本/测试/文档在 [`remote/`](remote/README.md)。当前 WSL 内 `owu-remote-gateway` 已 `active`，但 `public_origin` 未配置（fail-closed：除 `healthz` 外一律 503），**尚未对外可用**。启用只需机主本人一次浏览器动作：在仓库根 PowerShell 运行 `pwsh -NoProfile -File remote\scripts\remote.ps1 setup`，打开其打印的 Tailscale 登录链接完成授权（首次如提示启用 Funnel，在控制台批准即可）；随后运行 `pwsh -NoProfile -File remote\scripts\remote.ps1 enroll`，用打印的一次性链接在手机/电脑浏览器注册 Passkey（纯平台认证器，不装额外 App）。最终入口为 `https://owu-mobile.<tailnet>.ts.net/`（`<tailnet>` 登录后由脚本打印）。启用前只使用电脑本机 `http://127.0.0.1:18080`；真机验收步骤见 [`docs/mobile.md`](docs/mobile.md)，流量测量见 [`docs/traffic.csv`](docs/traffic.csv) 与 `scripts/traffic.py`。
 
 ## 6. 安全边界、隔离与补丁
 
 ### 6.1 不可降低的隔离约束
 
 - terminal 容器：`user: 1000:1000`、`read_only: true`、`cap_drop: [ALL]`、`no-new-privileges:true`、`pids_limit: 384`、`mem_limit: 2g`、`cpus: 2`、`/tmp` 与 `/home/user` 为 tmpfs、只挂 `project`/`codex` 两卷与只读 `guard.txt:/opt/outside.txt:ro`；**不挂 Docker socket、不挂宿主机目录（无 `/mnt/c`）、不加 capability、不 privileged**。密钥为只读 secret 文件，与项目卷分离。
-- webui 仅绑定 `127.0.0.1:18080`；terminal 不发布端口；外网入口未启用。不修改账号消费偏好、不购买积分、不切换 API Key 计费。
+- webui 仅绑定 `127.0.0.1:18080`；terminal 不发布端口；`gateway/nginx.conf.example` 仍只是未启用示例。远程入口由独立 `remote/` 模块提供：Tailscale Funnel + 本机 `127.0.0.1:18443` WebAuthn/Passkey 网关，当前已安装但 `public_origin` 未配置（fail-closed，**未对外暴露**），不直接公网暴露 18080。不修改账号消费偏好、不购买积分、不切换 API Key 计费。
 - 实测（`scripts/probe.sh`）：terminal 内 `uid=1000`、`open-terminal 0.19.4`、`codex-cli 0.179.0`；`guard.txt`/`~/.codex`/`/etc` 只读；Codex 在 `workspace-write` 沙箱内可写工作区，访问工作区外 `/opt/outside.txt`、`~/.codex` 被拒，沙箱内断网；`webui` 无法列终端文件（`/api/files/list 404`），但可访问 terminal `/health 200`。
 
 ### 6.2 补丁 1：自定义 seccomp 修复 Codex `bwrap`（已部署）

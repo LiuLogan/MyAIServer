@@ -1,6 +1,6 @@
 # 验收记录
 
-更新时间：2026-12-25 17:36（主机本地时间；T01–T11 结论仍以 17:00 实测快照为准；17:23 之后主智能体完成本机无点击上线配置，见 §一 与 `docs/final-review-2026-12-25.md` 第 5 节）  
+更新时间：2026-12-25 19:20（主机本地时间；T01–T11 结论仍以 17:00 实测快照为准；17:23 之后主智能体完成本机无点击上线配置，见 §一 与 `docs/final-review-2026-12-25.md` 第 5 节；19:00 前后完成 `remote/` 远程入口模块的部署与模块级验证，见 §一 与 `docs/remote-review-2026-12-25.md`）  
 规格：`SPEC-OpenWebUI.md` v1.0 第 6 节 T01–T11
 
 **当前结论：通过 0 项，失败 0 项，阻塞 11 项，未测 0 项。**  
@@ -23,8 +23,9 @@
 | 本机上线配置（主智能体，2026-12-25） | 管理员 `admin@owu-mobile.local` 已创建（密码仅存 WSL `/opt/owu-mobile/secrets/admin`）；Functions 已安装并启用：`chatgpt_connect_owu`（event，active）、`chatgpt_responses_history`（filter，active，global）；`/openai/config`：`http://127.0.0.1:8080/siwc/v1`、`api_type=responses`、内部 key 64 位；Machine：`owu-terminal`（`http://terminal:8000`，`server_type=terminal`，enabled）。主智能体均在不点击授权弹窗的前提下完成；**未代做 ChatGPT OAuth 与 Codex 登录** |
 | 连接器当前状态（未授权，预期） | 管理员会话下 `/siwc/admin/status` 200 `{"connected":false,...}`、`/siwc/admin` 为 53241 B 连接器页面；`/siwc/v1/models`（内部 key）503 `ChatGPT is not connected. Open /siwc/admin to sign in.`；无会话直访 `/siwc/admin` 返回 401（复审只读复测）；`/api/v1/models` count=0（无已授权模型） |
 | 兼容性（函数事件名） | Open WebUI 0.14.3 的事件名为 `function.enabling`/`function.disabling`，connector v0.5.0 的 Event 监听旧名 `function.enable_started`/`function.disable_started`；因此启用/停用 Functions 后**必须重启 webui**，由 `system.startup.completed` 安装或清理 `/siwc` 路由（已写入 `README.md` §6.4） |
-| 待机主操作 | **仅剩**：ChatGPT 官方授权（Windows 终端运行 `python scripts\callback.py` → `/siwc/admin` 点 Continue with ChatGPT → 核对额外积分处于关闭）→ 授权后 `/siwc/admin` 勾选模型 → Codex device-auth 登录 → GPT 最小连通性验证（1 个较老/轻量模型、1 条极短消息）。创建管理员、Functions、`/openai/config`、Machine 已完成，无需重复（步骤见 `README.md` 第 3 节与 `HANDOFF.md`） |
-| 外部依赖 | 无可用域名/获准 HTTPS+MFA 网关；`gateway/nginx.conf.example` 仅为示例（`_mfa_verify` 默认 `return 403`），未启用；安卓真机未接入 |
+| remote 远程入口（不计入 T01–T11） | 2026-12-25 已实现并部署：`remote/` 网关（WebAuthn/Passkey 反代）+ 部署/运维脚本 + Tailscale 1.106.6。模块验证：gateway 单测 **55 OK**、独立黑盒 **57 OK**、隔离自检 **16 PASS**、`remote/scripts/selftest.sh` 5 步全过；WSL 实机 `remote-ctl.sh install` 通过，`owu-remote-gateway` = `active`/`enabled`，仅监听 `127.0.0.1:18443`，`healthz` 200 且 `configured=false`（fail-closed：代理/认证 503，双重编码路径 400，封禁路由 404），WebUI 仍 `healthy` 于回环 `18080`。**未完成**：Tailscale 登录（当前 `NeedsLogin`）、Funnel 控制台批准、真实浏览器 Passkey 注册/登录、Funnel 转发头与 WSS 实测；因此远程入口当前未对外可用，不计入整项验收 |
+| 待机主操作 | **仅剩**：ChatGPT 官方授权（Windows 终端运行 `python scripts\callback.py` → `/siwc/admin` 点 Continue with ChatGPT → 核对额外积分处于关闭）→ 授权后 `/siwc/admin` 勾选模型 → Codex device-auth 登录 → GPT 最小连通性验证（1 个较老/轻量模型、1 条极短消息）；以及启用远程入口（`pwsh -NoProfile -File remote\scripts\remote.ps1 setup` 打开 Tailscale 登录链接完成授权并在控制台批准 Funnel，再 `remote.ps1 enroll` 用一次性链接注册 Passkey，见 `remote/README.md`）。创建管理员、Functions、`/openai/config`、Machine、remote 网关安装已完成，无需重复 |
+| 外部依赖 | 远程入口采用零域名方案（Tailscale Funnel + 自建 WebAuthn 网关），已部署但未配置 fail-closed，待机主完成 Tailscale 登录与 Passkey 注册；`gateway/nginx.conf.example` 仅为未启用示例（`_mfa_verify` 默认 `return 403`）；安卓真机未接入 |
 
 ## 二、T01–T11 逐项记录
 
@@ -91,12 +92,12 @@
 
 ### T07 访问控制
 
-- **环境**：已启用的 HTTPS 与 MFA 入口、外网匿名窗口、已登录本人账号、安卓手机与电脑。当前无 HTTPS/MFA 入口。
+- **环境**：已启用的 HTTPS 与 MFA 入口、外网匿名窗口、已登录本人账号、安卓手机与电脑。当前远程入口（`remote/`：Tailscale Funnel + WebAuthn/Passkey 网关）已部署但未配置 fail-closed，Tailscale 尚未登录，**尚无对外可达的 HTTPS/MFA 入口**。
 - **步骤**：从外网匿名请求网页、聊天和附件；本人登录并退出后复查刷新、回退和附件直链；检查管理接口、终端入口和内部密钥不可直达；安卓分别用移动数据和电脑访问。
 - **预期**：未登录只看到认证入口或拒绝响应，不能直达终端、管理接口或内部密钥；退出后不能继续拉取私有内容；安卓移动数据和电脑均可访问。
-- **实际**：仅本机暴露面已收敛：webui 绑定 `127.0.0.1:18080`，terminal 未发布端口，无明文外网监听；`gateway/nginx.conf.example` 未启用。未做外网匿名、多因素、退出后重放或移动网络访问测试。
-- **证据**：`compose.yaml`、`gateway/nginx.conf.example`；无外网记录。
-- **结论**：**阻塞**（缺可用域名/获准网关与 MFA；示例配置不作通过证据）。
+- **实际**：仅本机暴露面已收敛：webui 绑定 `127.0.0.1:18080`，terminal 未发布端口，无明文外网监听；`gateway/nginx.conf.example` 未启用。`remote/` 网关模块级测试覆盖了未登录 302/401、封禁路由 404、退出后 401 等（55 单测 + 57 黑盒 + 16 自检），但不替代外网真机测试。未做外网匿名、多因素、退出后重放或移动网络访问测试。
+- **证据**：`compose.yaml`、`gateway/nginx.conf.example`、`docs/remote-review-2026-12-25.md`；无外网记录。
+- **结论**：**阻塞**（远程入口待机主完成 Tailscale 登录授权与 Passkey 注册；外网匿名/退出后重放/移动网络真机测试未做）。
 
 ### T08 手机体验
 
@@ -105,7 +106,7 @@
 - **预期**：无误发、重复字或键盘遮挡；代码可复制，长表格可局部横滑；连续输出时可向上翻阅；手机可完成附件往返。
 - **实际**：未执行；仅写好 `docs/mobile.md` 操作顺序与合成样本。
 - **证据**：`docs/mobile.md`、`samples/`；无真机记录。
-- **结论**：**阻塞**（待外网入口与真机）。
+- **结论**：**阻塞**（待远程入口启用与安卓真机）。
 
 ### T09 断线
 
@@ -118,7 +119,7 @@
 
 ### T10 流量
 
-- **环境**：可统计手机与自建入口间双向字节的入口侧或客户端计数器（覆盖 WebSocket）。当前无外网入口，未采集。
+- **环境**：可统计手机与自建入口间双向字节的入口侧或客户端计数器（覆盖 WebSocket）。当前远程入口未对外启用，未采集。
 - **步骤**：在专用测试会话按 `docs/traffic.csv` 方法测首屏/闲置、纯文字、翻阅、附件场景，每项 3 次，记录上行、下行与总量。
 - **预期**：四类操作均有字节统计；无视频流、全屏快照流或持续传输的桌面数据；反复翻阅已加载文字不再请求消息正文或原附件。
 - **实际**：`docs/traffic.csv` 为空模板；`scripts/traffic.py` 的 7 项离线用例（包含在整套 17 项离线套件中）通过（模板/场景完整性、非负整数、中位数/最大值、256 KiB 单轮边界等）；无任何实测字节。
@@ -132,7 +133,7 @@
 - **预期**：锁屏不影响手机使用；数据未丢失；注明重启后何时恢复、是否需要本机登录以及故障恢复步骤。
 - **实际**：**部分实测**：`scripts/service.ps1 stop` 停止 `webui`+`terminal` 并清 `/run/owu-mobile-active`；`start` 拉回两个服务并通过 `/health` 等待（实测通过），`status` 显示 `terminal Up`、`webui Up (healthy)`、`health.status=True`、`active-marker=present keepalive=running`；`docker compose restart` 策略为 `unless-stopped`，keepalive 以 `flock` 运行。**未测**：Windows 锁屏/关闭浏览器、Windows 重启后登录前/登录后可达性、手机续聊、恢复耗时；未配置 Windows 登录自启（需登录 Windows 后手动运行 `service.ps1 start`），未改电源策略。
 - **证据**：`scripts/service.ps1`、`scripts/owu-mobile-keepalive.sh`、`scripts/probe.sh`；无锁屏/重启时间线。
-- **结论**：**阻塞**（服务重启部分已实测；其余待外网入口与机主配合测试）。
+- **结论**：**阻塞**（服务重启部分已实测；远程入口尚未对外启用，其余待机主配合测试）。
 
 ## 三、差异清单与未完成项
 
@@ -140,7 +141,7 @@
 |---|---|---|
 | 整体验收 | T01–T11 无一整项通过 | 不能标记首版完成；完成机主初始化/授权后再逐项实跑，不可用离线测试替代 |
 | 管理员与授权 | 管理员已创建（`admin@owu-mobile.local`，密码仅存 `secrets/admin`）；Functions 已安装并启用；`/openai/config`（`api_type=responses`）与 Machine `owu-terminal` 已配置；**ChatGPT OAuth 未授权**（`/siwc/admin/status` connected=false、`/siwc/v1/models` 503）；**Codex CLI `Not logged in`** | 剩余两步只能由机主本人在电脑上点击完成（见 `README.md` 第 3.3/3.5 节与 `HANDOFF.md`）；不改计费、不改消费偏好、不复制官方 App 凭据 |
-| 外网入口与 MFA | 无可用域名或获准 HTTPS 网关；示例 `_mfa_verify` 默认 403 | T07–T09 阻塞；外网前不得把 `18080` 暴露公网；需用户确认可用的获准网关/域名 |
+| 外网入口与 MFA | `remote/` 零域名入口（Tailscale Funnel + 自建 WebAuthn/Passkey 网关）已实现并部署，`owu-remote-gateway` active 但 `public_origin` 未配置（fail-closed）；Tailscale 未登录、Passkey 未注册、Funnel 转发头/WSS 未实测；`gateway/nginx.conf.example` 仍为未启用示例 | T07–T09 阻塞；未启用前不得把 `18080` 或 `18443` 直接暴露公网；待机主完成 `remote.ps1 setup`（Tailscale 浏览器登录 + Funnel 批准）与 `remote.ps1 enroll`（Passkey）后按 `docs/mobile.md` 实跑 |
 | 图文与历史导入 | 仅生成样本与离线模块验证；服务内未导入、未上传 | T02、T04、T08 登录后在真实服务复测；`samples/conversations.json` 可做导入预演 |
 | 持久化 | 机制通过（备份/独立还原/重建/启停），但无真实会话/附件可验，生产覆盖恢复未执行 | T06 阻塞；产生真实数据后按 `docs/restore.md` 复测“历史/附件读取”与“需重新授权项” |
 | 流量 | 空模板与统计脚本，无实测 | T10 阻塞；入口就绪后按 `docs/traffic.csv` 每项 3 次采集 |
@@ -187,7 +188,7 @@
 - [ ] T05：记忆新增/编辑/关闭/删除后的新会话复测
 - [ ] T06：真实历史/附件在还原或重建后可读；记录需重新授权项；必要时按 `docs/restore.md` 演练
 - [ ] T11：关闭浏览器/锁 Windows 后其他设备续聊；Windows 重启前后可达性与恢复耗时、是否需要本机登录
-- [ ] T07–T10：获准 HTTPS+MFA 入口就绪后完成匿名/登录/退出测试、安卓移动数据与电脑访问、真机输入与附件往返、断线重连与重复执行检查、`docs/traffic.csv` 每项 3 次流量
+- [ ] T07–T10：远程入口启用后（`remote.ps1 setup` 完成 Tailscale 登录/Funnel 批准 + `remote.ps1 enroll` 注册 Passkey）完成匿名/登录/退出测试、安卓移动数据与电脑访问、真机输入与附件往返、断线重连与重复执行检查、`docs/traffic.csv` 每项 3 次流量
 
 ## 六、T10 流量记录方法
 
