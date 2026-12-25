@@ -1,12 +1,24 @@
 #!/usr/bin/env bash
 # OwuMobile remote 网关管理命令（由 deploy/install.sh 安装到 /usr/local/sbin/owu-remote-admin）。
 # 以 root 调用；内部降权到 owu-remote 用户运行 python -m owu_remote.admin。
+# 不在本 wrapper 里 source env 文件（避免把配置/密钥带进 root 环境）；仅把配置文件路径
+# 通过 OWU_REMOTE_CONFIG_FILE 传给 admin CLI，由 admin 以 owu-remote 身份读取。
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-if [ ! -x /opt/owu-remote/venv/bin/python ]; then
-  echo "owu-remote not installed (missing /opt/owu-remote/venv)" >&2
+
+VENV_PY="/opt/owu-remote/venv/bin/python"
+CONFIG_FILE="/etc/owu-remote/gateway.env"
+
+if [ ! -x "$VENV_PY" ]; then
+  echo "owu-remote not installed (missing $VENV_PY)" >&2
   exit 1
 fi
+if [ ! -f "$CONFIG_FILE" ]; then
+  echo "owu-remote config missing: $CONFIG_FILE (先运行 install)" >&2
+  exit 1
+fi
+
+# 配置文件权限 0640 root:owu-remote；runuser 同时切换到 owu-remote 主组，具备组读权限。
 exec runuser -u owu-remote -- env \
-  OWU_REMOTE_CONFIG_FILE=/etc/owu-remote/gateway.env \
-  /opt/owu-remote/venv/bin/python -m owu_remote.admin "$@"
+  OWU_REMOTE_CONFIG_FILE="$CONFIG_FILE" \
+  "$VENV_PY" -m owu_remote.admin "$@"

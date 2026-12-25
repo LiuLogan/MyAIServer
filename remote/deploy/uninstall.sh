@@ -8,14 +8,20 @@ PURGE=0
 for a in "$@"; do
   case "$a" in
     --purge) PURGE=1 ;;
-    *) echo "unknown arg: $a" >&2; exit 2 ;;
+    *) echo "uninstall: unknown arg: $a" >&2; exit 2 ;;
   esac
 done
-[ "$(id -u)" = "0" ] || { echo "must run as root in WSL" >&2; exit 1; }
+[ "$(id -u)" = "0" ] || { echo "uninstall: must run as root in WSL" >&2; exit 1; }
 
-systemctl disable --now owu-remote-gateway.service >/dev/null 2>&1 || true
-rm -f /etc/systemd/system/owu-remote-gateway.service /usr/local/sbin/owu-remote-admin
+SERVICE="owu-remote-gateway"
+systemctl disable --now "$SERVICE.service" >/dev/null 2>&1 || true
+systemctl reset-failed "$SERVICE.service" >/dev/null 2>&1 || true
+
+rm -f /etc/systemd/system/"$SERVICE.service" /usr/local/sbin/owu-remote-admin
+# 清理 ctl 脚本在 /run 下留下的临时 pid/日志（不含密钥）。
+rm -f /run/owu-remote-tailscale-up.log /run/owu-remote-tailscale-up.pid
 systemctl daemon-reload
+
 rm -rf /opt/owu-remote /etc/owu-remote
 if [ "$PURGE" = 1 ]; then
   rm -rf /var/lib/owu-remote

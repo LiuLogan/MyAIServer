@@ -3,19 +3,24 @@
 # 由 Windows 侧 remote/scripts/remote.ps1 调用，也可在 WSL 里直接执行。
 #
 # 动作：
-#   install [--public-origin URL]     安装/更新网关（幂等）
-#   configure --public-origin URL     更新 public origin 并重启网关
-#   start|stop|restart                控制 owu-remote-gateway systemd 服务
-#   status                            汇总状态（服务/健康/配置/Tailscale/Funnel/最终 URL）
-#   tailscale-install                 安装 Tailscale 软件包并启动 tailscaled（不登录）
-#   tailscale-up [--hostname N] [--auth-key-file F]   登录 Tailscale；未登录时打印一次性登录链接并返回 10
-#   funnel-up                         确保 public origin 已配置并启用 Tailscale Funnel（未登录返回 10；需控制台批准返回 11）
-#   funnel-down                       关闭 Funnel（网关继续只监听回环）
-#   enroll [--ttl N]                  生成一次性 Passkey 注册链接（token 在 URL fragment，10 分钟有效）
-#   reset [--purge-credentials]       撤销全部会话与未用注册令牌（可选清空 Passkey）
-#   test                              在 WSL 内运行网关单元测试
-#   selftest                          部署自检（单元测试 + 本机集成自检 + 已部署服务/上游健康）
-#   uninstall [--purge]               卸载网关（含 funnel reset；不动 Open WebUI/Tailscale 包）
+#   install [--public-origin URL] [--upstream URL] [--listen host:port]
+#                                   安装/更新网关（幂等）
+#   configure --public-origin URL   更新 public origin 并重启网关
+#   start|stop|restart             控制 owu-remote-gateway systemd 服务
+#   status                          汇总状态（服务/健康/配置/Tailscale/Funnel/最终 URL）
+#   tailscale-install               安装 Tailscale 软件包并启动 tailscaled（不登录）
+#   tailscale-up [--hostname N] [--auth-key-file F]
+#                                   登录 Tailscale；未登录时打印一次性登录链接并返回 10
+#   funnel-up                       确保 public origin 已配置并启用 Tailscale Funnel（未登录返回 10；需控制台批准返回 11）
+#   funnel-down                     关闭 Funnel（网关继续只监听回环）
+#   enroll [--ttl N]                生成一次性 Passkey 注册链接（token 在 URL fragment，默认 600 秒）
+#   list-credentials                列出已录入的 Passkey（admin CLI 透传）
+#   delete-credential <prefix>      删除指定 Passkey（admin CLI 透传）
+#   revoke-sessions                 撤销全部会话（admin CLI 透传）
+#   reset [--purge-credentials]     撤销全部会话与未用注册令牌（可选清空 Passkey）
+#   test                            在 WSL 内运行网关单元测试
+#   selftest                        部署自检（单元测试 + 本机集成自检 + 已部署服务/上游健康）
+#   uninstall [--purge]             卸载网关（含 funnel reset；不动 Open WebUI/Tailscale 包）
 #
 # 退出码约定：0 成功；10 需要机主本人打开 Tailscale 登录链接；11 需要机主本人在 Tailscale 控制台批准 Funnel。
 set -euo pipefail
@@ -26,27 +31,34 @@ ENV_FILE="/etc/owu-remote/gateway.env"
 ADMIN_BIN="/usr/local/sbin/owu-remote-admin"
 SERVICE="owu-remote-gateway"
 VENV_PY="/opt/owu-remote/venv/bin/python"
+TS_PIDFILE="/run/owu-remote-tailscale-up.pid"
+TS_LOGFILE="/run/owu-remote-tailscale-up.log"
 TS_HOSTNAME_DEFAULT="owu-mobile"
 LISTEN_DEFAULT="127.0.0.1:18443"
 
 die() { echo "remote-ctl: $*" >&2; exit 1; }
 require_root() { [ "$(id -u)" = "0" ] || die "must run as root in WSL"; }
 
-env_get() { [ -f "$ENV_FILE" ] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 || true; }
+env_get() {
+  [ -f "$ENV_FILE" ] || return 0
+  sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 | sed "s/^[\"']//; s/[\"']$//"
+}
 
 ts_field() {
   command -v tailscale >/dev/null 2>&1 || return 0
-  tailscale status --json 2>/dev/null | python3 -c 'import sys,json
-k = sys.argv[1]
+  tailscale status --json 2>/dev/null | python3 -c '
+import sys, json
+key = sys.argv[1]
 try:
-    d = json.load(sys.stdin)
+    data = json.load(sys.stdin)
 except Exception:
     sys.exit(0)
-if k in ("BackendState", "AuthURL"):
-    v = d.get(k) or ""
+if key in ("BackendState", "AuthURL"):
+    value = data.get(key) or ""
 else:
-    v = (d.get("Self") or {}).get(k) or ""
-print(v)' "$1" 2>/dev/null || true
+    value = (data.get("Self") or {}).get(key) or ""
+print(value)
+' "$1" 2>/dev/null || true
 }
 
 require_tailscale() {
@@ -54,7 +66,7 @@ require_tailscale() {
 }
 
 cmd_status() {
-  local active cfg_origin cfg_upstream cfg_listen health ts_ver ts_state ts_dns funnel_line url
+  local active cfg_origin cfg_upstream cfg_listen health ts_ver ts_state ts_dns url
   active="$(systemctl is-active "$SERVICE" 2>/dev/null || true)"
   cfg_origin="$(env_get OWU_REMOTE_PUBLIC_ORIGIN)"
   cfg_upstream="$(env_get OWU_REMOTE_UPSTREAM)"; cfg_upstream="${cfg_upstream:-http://127.0.0.1:18080}"
@@ -63,7 +75,7 @@ cmd_status() {
   echo "service=$SERVICE active=${active:-unknown}"
   echo "listen=$cfg_listen upstream=$cfg_upstream public_origin=${cfg_origin:-<unconfigured>}"
   echo "healthz=$health"
-  if [ -n "$(env_get OWU_REMOTE_STATE_DIR)" ] && [ -x "$ADMIN_BIN" ]; then
+  if [ -x "$ADMIN_BIN" ]; then
     echo "--- admin status ---"
     "$ADMIN_BIN" status 2>/dev/null || true
   fi
@@ -72,7 +84,7 @@ cmd_status() {
     ts_ver="$(tailscale version 2>/dev/null | head -n 1 || true)"
     ts_state="$(ts_field BackendState)"
     ts_dns="$(ts_field DNSName | sed 's/\.$//')"
-    echo "version=$ts_ver backend_state=${ts_state:-unknown} dns_name=${ts_dns:-<none>}"
+    echo "version=${ts_ver:-unknown} backend_state=${ts_state:-unknown} dns_name=${ts_dns:-<none>}"
     if [ "$ts_state" = "Running" ]; then
       echo "--- funnel ---"
       tailscale funnel status 2>&1 | sed -n '1,12p' || true
@@ -96,13 +108,17 @@ cmd_status() {
 cmd_tailscale_install() {
   require_root
   export DEBIAN_FRONTEND=noninteractive
+  # 按发行版代号选 Tailscale 源；取不到代号时回退 noble（Ubuntu 24.04）。
+  # shellcheck disable=SC1091
+  . /etc/os-release 2>/dev/null || true
+  codename="${VERSION_CODENAME:-noble}"
   if ! command -v tailscale >/dev/null 2>&1; then
-    echo "installing tailscale (official apt repo, noble)..."
+    echo "installing tailscale (official apt repo, $codename)..."
     apt-get update -qq
     apt-get install -y -qq ca-certificates curl gnupg
     install -d -m 0755 /usr/share/keyrings
-    curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg
-    curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list
+    curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/${codename}.noarmor.gpg" -o /usr/share/keyrings/tailscale-archive-keyring.gpg
+    curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/${codename}.tailscale-keyring.list" -o /etc/apt/sources.list.d/tailscale.list
     apt-get update -qq
     apt-get install -y -qq tailscale
   else
@@ -110,6 +126,17 @@ cmd_tailscale_install() {
   fi
   systemctl enable --now tailscaled >/dev/null 2>&1 || systemctl start tailscaled
   echo "tailscaled: $(systemctl is-active tailscaled)"
+}
+
+# 后台 tailscale up 是否仍在运行；pidfile 指向的进程已退出则清理残留 pidfile。
+ts_up_pid_alive() {
+  [ -f "$TS_PIDFILE" ] || return 1
+  local pid
+  pid="$(cat "$TS_PIDFILE" 2>/dev/null || true)"
+  [ -n "$pid" ] || { rm -f "$TS_PIDFILE"; return 1; }
+  if kill -0 "$pid" >/dev/null 2>&1; then return 0; fi
+  rm -f "$TS_PIDFILE"
+  return 1
 }
 
 cmd_tailscale_up() {
@@ -137,11 +164,17 @@ cmd_tailscale_up() {
     echo "Tailscale 已登录：${dns:-$hostname}"
     return 0
   fi
+
   if [ -n "$auth_key_file" ]; then
     [ -r "$auth_key_file" ] || die "auth key file not readable: $auth_key_file"
+    local auth_key
+    auth_key="$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$auth_key_file" | head -n 1)"
+    [ -n "$auth_key" ] || die "auth key file is empty: $auth_key_file"
     echo "logging in with auth key file..."
-    tailscale up --hostname="$hostname" --accept-routes=false --accept-dns=false --auth-key="file:$auth_key_file" >/dev/null 2>&1 || true
-    for _ in $(seq 1 30); do
+    # 密钥只作为命令行参数传给 tailscale，不回显、不落日志。
+    tailscale up --hostname="$hostname" --accept-routes=false --accept-dns=false --auth-key="$auth_key" >/dev/null 2>&1 || true
+    local i
+    for i in $(seq 1 30); do
       [ "$(ts_field BackendState)" = "Running" ] && break
       sleep 1
     done
@@ -154,15 +187,16 @@ cmd_tailscale_up() {
   fi
 
   # 需要机主在浏览器完成一次授权：后台运行 tailscale up，并读取 control 返回的 AuthURL。
-  if ! pgrep -f "[t]ailscale up --hostname=${hostname}" >/dev/null 2>&1; then
+  if ! ts_up_pid_alive; then
     nohup tailscale up --hostname="$hostname" --accept-routes=false --accept-dns=false \
-      >/run/owu-remote-tailscale-up.log 2>&1 &
-    echo $! >/run/owu-remote-tailscale-up.pid
+      >"$TS_LOGFILE" 2>&1 &
+    echo $! >"$TS_PIDFILE"
   fi
   local auth="" i
   for i in $(seq 1 20); do
     state="$(ts_field BackendState)"
     if [ "$state" = "Running" ]; then
+      rm -f "$TS_PIDFILE"
       echo "Tailscale 已登录：$(ts_field DNSName)"
       return 0
     fi
@@ -171,7 +205,7 @@ cmd_tailscale_up() {
     sleep 1
   done
   if [ -z "$auth" ]; then
-    echo "未能取得 Tailscale 登录链接；稍后重试或查看 /run/owu-remote-tailscale-up.log（不打印日志内容以免泄露链接）" >&2
+    echo "未能取得 Tailscale 登录链接；稍后重试或查看 $TS_LOGFILE（不打印日志内容以免泄露链接）" >&2
     return 1
   fi
   echo "TAILSCALE_LOGIN_REQUIRED"
@@ -187,7 +221,7 @@ cmd_funnel_up() {
   require_root
   require_tailscale
   systemctl is-active --quiet tailscaled || systemctl start tailscaled
-  local state dns origin cur_origin cur_listen listen_port rc=0 out
+  local state dns origin cur_origin cur_listen rc=0 out
   state="$(ts_field BackendState)"
   if [ "$state" != "Running" ]; then
     echo "Tailscale 尚未登录（BackendState=${state:-unknown}）。"
@@ -199,7 +233,6 @@ cmd_funnel_up() {
   origin="https://${dns}"
   cur_origin="$(env_get OWU_REMOTE_PUBLIC_ORIGIN)"
   cur_listen="$(env_get OWU_REMOTE_LISTEN)"; cur_listen="${cur_listen:-$LISTEN_DEFAULT}"
-  listen_port="${cur_listen##*:}"
   if [ "$cur_origin" != "$origin" ]; then
     echo "配置 public origin：$origin"
     bash "$REMOTE_DIR/deploy/install.sh" --public-origin "$origin" \
@@ -215,6 +248,7 @@ cmd_funnel_up() {
   if [ "$rc" -ne 0 ]; then
     echo "FUNNEL_APPROVAL_REQUIRED"
     echo "Tailscale 可能需要机主本人在控制台批准启用 Funnel（若上面有 link，请在浏览器打开并批准；仅此一次）。"
+    echo "若返回码为超时(124)，稍后直接重跑本动作即可；其他非零返回请检查上方输出。"
     echo "完成后重新运行：pwsh -NoProfile -File remote\\scripts\\remote.ps1 setup"
     exit 11
   fi
@@ -226,9 +260,11 @@ cmd_funnel_up() {
 
 cmd_funnel_down() {
   require_root
+  local cur_listen
+  cur_listen="$(env_get OWU_REMOTE_LISTEN)"; cur_listen="${cur_listen:-$LISTEN_DEFAULT}"
   if command -v tailscale >/dev/null 2>&1 && [ "$(ts_field BackendState)" = "Running" ]; then
     tailscale funnel reset 2>&1 | sed -n '1,8p' || true
-    echo "funnel reset done (gateway 仍在 ${LISTEN_DEFAULT} 回环监听，未暴露公网)"
+    echo "funnel reset done (网关仍在 ${cur_listen} 回环监听，未暴露公网)"
   else
     echo "tailscale not running; nothing to reset"
   fi
@@ -242,6 +278,10 @@ cmd_enroll() {
       *) die "unknown arg for enroll: $1" ;;
     esac
   done
+  case "$ttl" in
+    ''|*[!0-9]*) die "--ttl 必须是正整数秒：$ttl" ;;
+  esac
+  [ "$ttl" -ge 1 ] || die "--ttl 必须是正整数秒：$ttl"
   require_root
   [ -x "$ADMIN_BIN" ] || die "owu-remote-admin 未安装（先运行 install）"
   local origin; origin="$(env_get OWU_REMOTE_PUBLIC_ORIGIN)"
@@ -284,6 +324,9 @@ case "$ACTION" in
   funnel-up)         cmd_funnel_up ;;
   funnel-down)       cmd_funnel_down ;;
   enroll)            cmd_enroll "$@" ;;
+  list-credentials)  require_root; [ -x "$ADMIN_BIN" ] || die "owu-remote-admin not installed"; "$ADMIN_BIN" list-credentials ;;
+  delete-credential) require_root; [ -x "$ADMIN_BIN" ] || die "owu-remote-admin not installed"; "$ADMIN_BIN" delete-credential "$@" ;;
+  revoke-sessions)   require_root; [ -x "$ADMIN_BIN" ] || die "owu-remote-admin not installed"; "$ADMIN_BIN" revoke-sessions ;;
   reset)             require_root; [ -x "$ADMIN_BIN" ] || die "owu-remote-admin not installed"; "$ADMIN_BIN" reset-all "$@" ;;
   test)
     [ -x "$VENV_PY" ] || die "venv missing: $VENV_PY"

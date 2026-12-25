@@ -43,7 +43,13 @@ done
 [ -f "$SRC_GATEWAY/requirements.txt" ] || die "missing $SRC_GATEWAY/requirements.txt"
 [ -f "$SRC_GATEWAY/owu_remote/__main__.py" ] || die "missing gateway source under $SRC_GATEWAY/owu_remote"
 
-env_existing() { [ -f "$ENV_FILE" ] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 || true; }
+# 读取已有 env 文件中的某个键值；去掉首尾引号，文件缺失或键不存在时返回空。
+env_existing() {
+  [ -f "$ENV_FILE" ] || return 0
+  sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 \
+    | sed "s/^[\"']//; s/[\"']$//"
+}
+
 if [ -z "$UPSTREAM" ]; then UPSTREAM="$(env_existing OWU_REMOTE_UPSTREAM)"; fi
 UPSTREAM="${UPSTREAM:-http://127.0.0.1:18080}"
 if [ -z "$LISTEN" ]; then LISTEN="$(env_existing OWU_REMOTE_LISTEN)"; fi
@@ -51,16 +57,28 @@ LISTEN="${LISTEN:-127.0.0.1:18443}"
 if [ "$PUBLIC_ORIGIN_SET" = 0 ] && [ -f "$ENV_FILE" ]; then
   PUBLIC_ORIGIN="$(env_existing OWU_REMOTE_PUBLIC_ORIGIN)"
 fi
+# 已显式配置的 RP_ID 在重装时保留（其余可调项沿用代码内默认值，见 config.py）。
+RP_ID="$(env_existing OWU_REMOTE_RP_ID)"
+
+valid_port() {
+  case "$1" in
+    ''|*[!0-9]*) return 1 ;;
+    *) [ "$1" -ge 1 ] && [ "$1" -le 65535 ] ;;
+  esac
+}
 
 # ---- 配置值校验（写盘前拒绝非法值，避免网关误监听非回环地址）----
-if ! [[ "$UPSTREAM" =~ ^(http|https)://(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}/?$ ]]; then
-  die "invalid --upstream (loopback http/https only): $UPSTREAM"
+up_host_re='(127\.0\.0\.1|localhost|\[::1\]|::1)'
+if ! [[ "$UPSTREAM" =~ ^(http|https)://${up_host_re}:([0-9]{1,5})/?$ ]]; then
+  die "invalid --upstream (loopback http/https host:port only): $UPSTREAM"
 fi
-if ! [[ "$LISTEN" =~ ^(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}$ ]]; then
+valid_port "${BASH_REMATCH[3]}" || die "invalid upstream port: ${BASH_REMATCH[3]}"
+if ! [[ "$LISTEN" =~ ^${up_host_re}:([0-9]{1,5})$ ]]; then
   die "invalid --listen (loopback host:port only): $LISTEN"
 fi
+valid_port "${BASH_REMATCH[2]}" || die "invalid listen port: ${BASH_REMATCH[2]}"
 if [ -n "$PUBLIC_ORIGIN" ]; then
-  if ! [[ "$PUBLIC_ORIGIN" =~ ^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] && \
+  if ! [[ "$PUBLIC_ORIGIN" =~ ^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])(:[0-9]{1,5})?$ ]] && \
      ! [[ "$PUBLIC_ORIGIN" =~ ^http://(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$ ]]; then
     die "invalid --public-origin (https://host or localhost http for tests): $PUBLIC_ORIGIN"
   fi
@@ -80,18 +98,25 @@ if ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3.12-venv
 fi
-if [ ! -x "$VENV_DIR/bin/python" ]; then
+# 复用既有 venv；只有解释器缺失或损坏时才重建。
+if [ ! -x "$VENV_DIR/bin/python" ] || ! "$VENV_DIR/bin/python" -c 'import sys' >/dev/null 2>&1; then
+  rm -rf "$VENV_DIR"
   python3 -m venv "$VENV_DIR"
 fi
 "$VENV_DIR/bin/python" -m pip install -q --disable-pip-version-check --no-cache-dir -r "$SRC_GATEWAY/requirements.txt"
 
-echo "[3/8] copy app to $APP_DIR"
-rm -rf "$APP_DIR.new"
+echo "[3/8] copy app to $APP_DIR (atomic swap)"
+rm -rf "$APP_DIR.new" "$APP_DIR.old"
 install -d -m 0755 "$APP_DIR.new"
 cp -a "$SRC_GATEWAY/owu_remote" "$APP_DIR.new/owu_remote"
+# 不带入源码目录里的 __pycache__，避免陈旧字节码参与运行。
+find "$APP_DIR.new" -name '__pycache__' -prune -exec rm -rf {} +
 chown -R root:root "$APP_DIR.new"
-rm -rf "$APP_DIR"
+if [ -d "$APP_DIR" ]; then
+  mv "$APP_DIR" "$APP_DIR.old"
+fi
 mv "$APP_DIR.new" "$APP_DIR"
+rm -rf "$APP_DIR.old"
 
 echo "[4/8] write $ENV_FILE (no secrets)"
 tmp_env="$(mktemp "$ETC_DIR/.gateway.env.XXXXXX")"
@@ -102,6 +127,7 @@ OWU_REMOTE_UPSTREAM=$UPSTREAM
 OWU_REMOTE_LISTEN=$LISTEN
 OWU_REMOTE_PUBLIC_ORIGIN=$PUBLIC_ORIGIN
 OWU_REMOTE_STATE_DIR=$STATE_DIR
+OWU_REMOTE_RP_ID=$RP_ID
 OWU_REMOTE_RP_NAME=OwuMobile
 OWU_REMOTE_SESSION_TTL=43200
 OWU_REMOTE_SESSION_IDLE=14400
@@ -133,13 +159,17 @@ echo "[7/8] restart $SERVICE_NAME"
 systemctl restart "$SERVICE_NAME"
 
 echo "[8/8] health check"
-LISTEN_PORT="${LISTEN##*:}"
 HEALTH_URL="http://${LISTEN}/__owu_remote/healthz"
 ok=0
-for _ in $(seq 1 30); do
-  if curl -fsS -m 2 "$HEALTH_URL" >/dev/null 2>&1; then ok=1; break; fi
-  sleep 0.5
-done
+if command -v curl >/dev/null 2>&1; then
+  for _ in $(seq 1 30); do
+    if curl -fsS -m 2 "$HEALTH_URL" >/dev/null 2>&1; then ok=1; break; fi
+    sleep 0.5
+  done
+else
+  echo "warn: curl 不可用，跳过 HTTP 健康检查，仅按 systemd 状态判断" >&2
+  [ "$(systemctl is-active "$SERVICE_NAME")" = "active" ] && ok=1
+fi
 if [ "$ok" != 1 ]; then
   echo "gateway health check failed: $HEALTH_URL" >&2
   journalctl -u "$SERVICE_NAME" -n 30 --no-pager >&2 || true

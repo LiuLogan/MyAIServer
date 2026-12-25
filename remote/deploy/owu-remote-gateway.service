@@ -8,27 +8,28 @@ Type=simple
 User=owu-remote
 Group=owu-remote
 EnvironmentFile=/etc/owu-remote/gateway.env
+Environment=PYTHONUNBUFFERED=1
 WorkingDirectory=/opt/owu-remote/app
 ExecStart=/opt/owu-remote/venv/bin/python -m owu_remote
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=10
+SyslogIdentifier=owu-remote-gateway
 
-# 进程加固：网关只监听回环并读写自己的状态目录，不需要任何 capability。
+# 进程加固（保守集，适配 WSL2 内 systemd 运行环境）：
+# 网关只监听回环、只读写自己的状态目录，不需要 capability、不需要私有设备/命名空间/内核可调项。
+# 下列在裸机上常用、但在 WSL2/容器内可能导致单元启动即失败的加固项已刻意省略：
+#   ProtectClock, RestrictNamespaces, PrivateDevices, ProtectKernelTunables,
+#   ProtectKernelModules, ProtectControlGroups
+# 若未来部署到裸机 systemd，可在主控实测确认后再逐项加回。
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-PrivateDevices=true
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-ProtectClock=true
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-RestrictNamespaces=true
 LockPersonality=true
 CapabilityBoundingSet=
 AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 ReadWritePaths=/var/lib/owu-remote
 
 [Install]
