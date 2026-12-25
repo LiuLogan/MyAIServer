@@ -245,6 +245,8 @@ pwsh -NoProfile -File scripts\service.ps1 start
 
 ## 9. 文档索引与验收
 
+- [`AGENTS.md`](AGENTS.md)：AI/新接手者入口（先读什么、硬约束、修改边界与验证要求）；架构地图见 [`docs/architecture/INDEX.md`](docs/architecture/INDEX.md)，当前状态与任务见 [`docs/collab/STATUS.md`](docs/collab/STATUS.md)、[`docs/collab/TODO.md`](docs/collab/TODO.md)。
+
 - [`docs/final-review-2026-12-25.md`](docs/final-review-2026-12-25.md)：收尾独立复审（4 路并行只读审计）的发现、主控复核结论、已修项与复测记录。
 - [`HANDOFF.md`](HANDOFF.md)：给机主的一次性交接清单（含“上线与体验”范围、本机入口、机主专属步骤与 GPT 最小连通性验证）。
 - [`ACCEPTANCE.md`](ACCEPTANCE.md)：T01–T11 逐项结论、实测证据、差异清单与待机主补录区。

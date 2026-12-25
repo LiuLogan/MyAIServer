@@ -73,6 +73,8 @@ $env:OWU_SHELL_ADMIN_PASSWORD_FILE = "<wsl 或本机管理员密码文件路径>
 
 ## 下一项可接手工作：T-002 薄壳只读会话页
 
+任务卡见 [`docs/collab/tasks/T-002.md`](../docs/collab/tasks/T-002.md)（模块卡：[`docs/architecture/modules/shell.md`](../docs/architecture/modules/shell.md)）。
+
 - **结果**：用户点击“我的对话”中的一项，进入该会话只读视图，显示历史消息；刷新后仍停留在该会话；只能读取当前用户名自己的会话。
 - **起点**：`shell/owu_shell/app.py`（会话列表路由与静态页）、`shell/static/app.js`（列表渲染）、`shell/tests/fake_openwebui.py`（需要增加 `GET /api/v1/chats/{id}` 假响应）。
 - **边界**：不改 Open WebUI 源码/数据库；不改 #12 的登录规则；不顺手实现消息发送、思考折叠或文件卡片；访问他人会话 id 必须被拒绝。
