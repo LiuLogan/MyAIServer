@@ -6,15 +6,19 @@ Run from ``shell/``:
 
 from __future__ import annotations
 
+import asyncio
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import aiohttp
 from aiohttp.test_utils import TestServer
 
 from owu_shell.app import COOKIE_MAX_AGE, COOKIE_NAME, create_app
 from owu_shell.config import Config
+from owu_shell.store import Store
 
 from tests.fake_openwebui import FakeOpenWebUI
 
@@ -159,6 +163,110 @@ class ShellFirstPathTests(unittest.IsolatedAsyncioTestCase):
             headers={"Cookie": f"{COOKIE_NAME}={cookie_value}"},
         )
         self.assertEqual(response.status, 401)
+
+    async def test_same_username_on_two_devices_shares_history(self) -> None:
+        device_a = await self._session()
+        self.assertEqual((await self._register(device_a, "alice", "alice-pw")).status, 201)
+        alice_user = self.fake.user_by_name("alice")
+        self.fake.seed_chat(alice_user["id"], "shared-chat", "chat-shared")
+
+        device_b = await self._session()
+        response = await device_b.post(
+            f"{self.base}/api/login",
+            json={"username": "alice", "password": "alice-pw"},
+        )
+        self.assertEqual(response.status, 200)
+
+        for device in (device_a, device_b):
+            response = await device.get(f"{self.base}/api/chats")
+            self.assertEqual(response.status, 200)
+            payload = await response.json()
+            self.assertEqual([chat["id"] for chat in payload["chats"]], ["chat-shared"])
+
+    async def test_concurrent_same_username_registration_creates_one_upstream_user(self) -> None:
+        first = await self._session()
+        second = await self._session()
+        responses = await asyncio.gather(
+            self._register(first, "alice", "alice-pw"),
+            self._register(second, "alice", "another-pw"),
+        )
+        self.assertEqual(sorted(response.status for response in responses), [201, 409])
+        self.assertEqual(len(self.fake.users), 1)
+
+    async def test_retry_after_local_save_failure_reuses_upstream_user(self) -> None:
+        original_insert = Store.insert_user
+        calls = {"count": 0}
+
+        def flaky_insert(store_self, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise sqlite3.OperationalError("temporary local failure")
+            return original_insert(store_self, **kwargs)
+
+        with patch.object(Store, "insert_user", flaky_insert):
+            first = await self._session()
+            response = await self._register(first, "alice", "alice-pw")
+            self.assertEqual(response.status, 502)
+            self.assertEqual(len(self.fake.users), 1)
+
+            retry = await self._session()
+            response = await self._register(retry, "alice", "alice-pw")
+            self.assertEqual(response.status, 201)
+
+        self.assertEqual(len(self.fake.users), 1)
+        alice_user = self.fake.user_by_name("alice")
+        self.fake.seed_chat(alice_user["id"], "after-retry", "chat-after-retry")
+        response = await retry.get(f"{self.base}/api/chats")
+        payload = await response.json()
+        self.assertEqual([chat["id"] for chat in payload["chats"]], ["chat-after-retry"])
+
+    async def test_upstream_user_signin_failure_does_not_fallback_to_admin(self) -> None:
+        session = await self._session()
+        self.assertEqual((await self._register(session, "alice", "alice-pw")).status, 201)
+        admin = self.fake.users_by_id["admin-1"]
+        self.fake.seed_chat(admin["id"], "admin-only", "chat-admin-only")
+        self.fake.reject_user_signin = True
+
+        response = await session.get(f"{self.base}/api/chats")
+        self.assertEqual(response.status, 502)
+        self.assertEqual(self.fake.list_calls, [])
+
+    async def test_malformed_or_non_object_json_returns_400(self) -> None:
+        session = await self._session()
+        for path in ("/api/register", "/api/login"):
+            response = await session.post(
+                f"{self.base}{path}",
+                data="not-json",
+                headers={"Content-Type": "application/json"},
+            )
+            self.assertEqual(response.status, 400)
+            response = await session.post(f"{self.base}{path}", json=["not", "an", "object"])
+            self.assertEqual(response.status, 400)
+
+    async def test_register_session_failure_reports_login_hint_and_login_works(self) -> None:
+        original_create_session = Store.create_session
+        calls = {"count": 0}
+
+        def flaky_session(store_self, user_id):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise sqlite3.OperationalError("temporary session failure")
+            return original_create_session(store_self, user_id)
+
+        with patch.object(Store, "create_session", flaky_session):
+            session = await self._session()
+            response = await self._register(session, "alice", "alice-pw")
+            self.assertEqual(response.status, 502)
+            payload = await response.json()
+            self.assertIn("直接登录", payload["error"])
+
+        retry = await self._session()
+        response = await retry.post(
+            f"{self.base}/api/login",
+            json={"username": "alice", "password": "alice-pw"},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertEqual(len(self.fake.users), 1)
 
     async def test_static_page_is_served_without_greeting_decor(self) -> None:
         session = await self._session()

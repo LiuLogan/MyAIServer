@@ -6,6 +6,7 @@ Routes:
 - ``POST /api/login`` / ``POST /api/logout``
 - ``GET /api/me``: current shell user
 - ``GET /api/chats``: current shell user's Open WebUI chat list
+- ``GET /api/chats/{chat_id}``: read-only chat detail using the current user's upstream token
 """
 
 from __future__ import annotations
@@ -26,11 +27,18 @@ from .store import (
     normalize_username,
     verify_password,
 )
-from .upstream import UpstreamClient, UpstreamError, derive_upstream_password
+from .upstream import (
+    UpstreamClient,
+    UpstreamError,
+    derive_upstream_email,
+    derive_upstream_password,
+    normalize_chat,
+)
 
 COOKIE_NAME = "owu_shell_session"
 COOKIE_MAX_AGE = 10 * 365 * 24 * 3600  # persistent; refreshed on each authenticated visit
 USERNAME_RE = re.compile(r"^[\w.-]{2,32}$", re.UNICODE)
+CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 ASSETS = {
     "app.js": "application/javascript",
     "style.css": "text/css",
@@ -120,7 +128,7 @@ async def asset(request: web.Request) -> web.Response:
 
 async def register(request: web.Request) -> web.Response:
     data, bad = await _read_json(request)
-    if bad:
+    if bad is not None:
         return bad
     username = data.get("username")
     password = data.get("password")
@@ -142,7 +150,7 @@ async def register(request: web.Request) -> web.Response:
         if store.username_exists(username_norm):
             return _error(409, "用户名已被占用")
         user_id = uuid.uuid4().hex
-        upstream_email = f"u-{user_id[:16]}@owu.local"
+        upstream_email = derive_upstream_email(secret, username_norm)
         upstream_password = derive_upstream_password(secret, upstream_email)
         try:
             upstream_user_id = await upstream.create_user(
@@ -163,7 +171,14 @@ async def register(request: web.Request) -> web.Response:
             )
         except sqlite3.IntegrityError:
             return _error(409, "用户名已被占用")
-        token = store.create_session(user_id)
+        except sqlite3.Error:
+            # Upstream user may already exist; a retry with the same username
+            # reuses it through the deterministic email/signin recovery path.
+            return _error(502, "本地保存失败，请重试")
+        try:
+            token = store.create_session(user_id)
+        except sqlite3.Error:
+            return _error(502, "注册已保存，请直接登录")
         response = _json({"username": username}, status=201)
         _set_session_cookie(response, token, cfg)
         return response
@@ -171,7 +186,7 @@ async def register(request: web.Request) -> web.Response:
 
 async def login(request: web.Request) -> web.Response:
     data, bad = await _read_json(request)
-    if bad:
+    if bad is not None:
         return bad
     username = data.get("username")
     password = data.get("password")
@@ -220,6 +235,29 @@ async def chats(request: web.Request) -> web.Response:
     return response
 
 
+async def chat_detail(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    chat_id = request.match_info["chat_id"]
+    if not CHAT_ID_RE.fullmatch(chat_id):
+        return _error(404, "对话不存在或无权访问")
+    try:
+        payload = await request.app[UPSTREAM_KEY].get_chat(
+            user=user, secret=request.app[SECRET_KEY], chat_id=chat_id
+        )
+    except UpstreamError as exc:
+        if exc.status == 404:
+            return _error(404, "对话不存在或无权访问")
+        return _error(502, "Open WebUI 暂不可用，读取会话失败")
+    chat = normalize_chat(payload)
+    if not chat["id"]:
+        chat["id"] = chat_id
+    response = _json({"chat": chat})
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
 def create_app(cfg: Config) -> web.Application:
     app = web.Application(middlewares=[security_headers])
     app[CONFIG_KEY] = cfg
@@ -251,4 +289,5 @@ def create_app(cfg: Config) -> web.Application:
     app.router.add_post("/api/logout", logout)
     app.router.add_get("/api/me", me)
     app.router.add_get("/api/chats", chats)
+    app.router.add_get("/api/chats/{chat_id}", chat_detail)
     return app

@@ -30,7 +30,7 @@ Open WebUI → Open Terminal（Machine，Docker 私网 http://terminal:8000）�
 
 | 模块 | 职责（一句话） | 入口/关键路径 | 对外接口（稳定契约） | 主要文件（代表） | 测试入口/基线 | 状态 |
 |---|---|---|---|---|---|---|
-| [shell](modules/shell.md) | 自用薄前端壳：用户名+密码注册登录、映射 Open WebUI 用户、读取当前用户会话列表 | `shell/owu_shell/app.py` | HTTP：`/`、`/api/register`、`/api/login`、`/api/logout`、`/api/me`、`/api/chats` | `shell/owu_shell/`、`shell/static/`、`shell/tests/` | `cd shell && python -m unittest discover -s tests -v`，当前 5 项通过（离线假上游） | active（离线基线，未真实联调） |
+| [shell](modules/shell.md) | 自用薄前端壳：用户名+密码注册登录、映射 Open WebUI 用户、读取当前用户会话列表与只读会话详情 | `shell/owu_shell/app.py` | HTTP：`/`、`/api/register`、`/api/login`、`/api/logout`、`/api/me`、`/api/chats`、`/api/chats/{chat_id}` | `shell/owu_shell/`、`shell/static/`、`shell/tests/` | `cd shell && python3 -B -m unittest discover -s tests -v`，当前 27 项通过（离线假上游，2026-12-25 云端） | active（离线基线，未真实联调） |
 | [remote-gateway](modules/remote-gateway.md) | 外网 HTTPS + Passkey MFA 入口，校验后反代到本机 Open WebUI | `remote/gateway/owu_remote` | `127.0.0.1:18443` HTTPS/WebSocket 反向代理 | `remote/` | 见 [`remote/README.md`](../../remote/README.md#9-测试与验收状态) | active（已安装，`public_origin` 未配置，fail-closed） |
 | [runtime-stack](modules/runtime-stack.md) | Open WebUI + Open Terminal/Codex 的容器运行时、沙箱与运维脚本 | `compose.yaml` | webui `127.0.0.1:18080`；terminal 仅在 Docker 私网 `terminal:8000` | `compose.yaml`、`scripts/`、`seccomp/`、`vendor/` | `python -X utf8 scripts/test_offline.py`（17 项）、`scripts/test_callback.py`（8 项）、`scripts/probe.sh` | active（2026-12-25 文档记录基线） |
 

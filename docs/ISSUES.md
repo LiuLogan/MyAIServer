@@ -288,7 +288,7 @@
 
 - **类型**：Feature
 - **优先级**：P1
-- **状态**：Open（方案 A 已定）
+- **状态**：Open（方案 A 已实现，T-002 离线完成 27 项测试，待真机联调）
 - **GitHub**：https://github.com/LiuLogan/MyAIServer/issues/12
 
 **用户需求**

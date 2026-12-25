@@ -143,11 +143,25 @@ button.link {
 }
 
 .chat-list li {
-  padding: 13px 14px;
+  padding: 0;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 10px;
+  overflow: hidden;
 }
+
+.chat-item {
+  display: block;
+  width: 100%;
+  padding: 13px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.chat-item:active { background: var(--bg); }
 
 .chat-title {
   overflow: hidden;
@@ -159,4 +173,37 @@ button.link {
   margin-top: 2px;
   color: var(--muted);
   font-size: 12px;
+}
+
+.chat-view-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.message-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.message {
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.message-role {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.message-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
