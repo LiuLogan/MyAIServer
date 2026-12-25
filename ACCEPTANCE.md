@@ -1,6 +1,6 @@
 # 验收记录
 
-更新时间：2026-12-25 19:20（主机本地时间；T01–T11 结论仍以 17:00 实测快照为准；17:23 之后主智能体完成本机无点击上线配置，见 §一 与 `docs/final-review-2026-12-25.md` 第 5 节；19:00 前后完成 `remote/` 远程入口模块的部署与模块级验证，见 §一 与 `docs/remote-review-2026-12-25.md`）  
+更新时间：2026-12-25 19:45（主机本地时间；T01–T11 结论仍以 17:00 实测快照为准；17:23 之后主智能体完成本机无点击上线配置，见 §一 与 `docs/final-review-2026-12-25.md` 第 5 节；19:00 前后完成 `remote/` 远程入口模块的部署与模块级验证，见 §一 与 `docs/remote-review-2026-12-25.md`；19:45 前完成上线前修复、测试扩容与网关重装复验，见 §十）  
 规格：`SPEC-OpenWebUI.md` v1.0 第 6 节 T01–T11
 
 **当前结论：通过 0 项，失败 0 项，阻塞 11 项，未测 0 项。**  
@@ -23,7 +23,7 @@
 | 本机上线配置（主智能体，2026-12-25） | 管理员 `admin@owu-mobile.local` 已创建（密码仅存 WSL `/opt/owu-mobile/secrets/admin`）；Functions 已安装并启用：`chatgpt_connect_owu`（event，active）、`chatgpt_responses_history`（filter，active，global）；`/openai/config`：`http://127.0.0.1:8080/siwc/v1`、`api_type=responses`、内部 key 64 位；Machine：`owu-terminal`（`http://terminal:8000`，`server_type=terminal`，enabled）。主智能体均在不点击授权弹窗的前提下完成；**未代做 ChatGPT OAuth 与 Codex 登录** |
 | 连接器当前状态（未授权，预期） | 管理员会话下 `/siwc/admin/status` 200 `{"connected":false,...}`、`/siwc/admin` 为 53241 B 连接器页面；`/siwc/v1/models`（内部 key）503 `ChatGPT is not connected. Open /siwc/admin to sign in.`；无会话直访 `/siwc/admin` 返回 401（复审只读复测）；`/api/v1/models` count=0（无已授权模型） |
 | 兼容性（函数事件名） | Open WebUI 0.14.3 的事件名为 `function.enabling`/`function.disabling`，connector v0.5.0 的 Event 监听旧名 `function.enable_started`/`function.disable_started`；因此启用/停用 Functions 后**必须重启 webui**，由 `system.startup.completed` 安装或清理 `/siwc` 路由（已写入 `README.md` §6.4） |
-| remote 远程入口（不计入 T01–T11） | 2026-12-25 已实现并部署：`remote/` 网关（WebAuthn/Passkey 反代）+ 部署/运维脚本 + Tailscale 1.106.6。模块验证：gateway 单测 **55 OK**、独立黑盒 **57 OK**、隔离自检 **16 PASS**、`remote/scripts/selftest.sh` 5 步全过；WSL 实机 `remote-ctl.sh install` 通过，`owu-remote-gateway` = `active`/`enabled`，仅监听 `127.0.0.1:18443`，`healthz` 200 且 `configured=false`（fail-closed：代理/认证 503，双重编码路径 400，封禁路由 404），WebUI 仍 `healthy` 于回环 `18080`。**未完成**：Tailscale 登录（当前 `NeedsLogin`）、Funnel 控制台批准、真实浏览器 Passkey 注册/登录、Funnel 转发头与 WSS 实测；因此远程入口当前未对外可用，不计入整项验收 |
+| remote 远程入口（不计入 T01–T11） | 2026-12-25 已实现并部署（19:45 前已重新部署最新代码、完成 terminal 连接密钥轮换并修复重复凭证 409，见 §十）：`remote/` 网关（WebAuthn/Passkey 反代）+ 部署/运维脚本 + Tailscale 1.106.6。模块验证：gateway 单测 **70 OK**（WSL skip 1 为无 Node 的页面脚本测试，Windows 6 项 OK）、独立黑盒 **122 OK**、隔离自检 **16 PASS**、运维脚本离线 **62 OK**、`remote/scripts/selftest.sh` 5 步全过；WSL 实机 `remote-ctl.sh install` 通过且部署目录与仓库 `diff -qr` 为空，`owu-remote-gateway` = `active`/`enabled`，仅监听 `127.0.0.1:18443`，`healthz` 200 且 `configured=false`（fail-closed：代理/认证 503，双重编码路径 400，封禁路由 404），WebUI 仍 `healthy` 于回环 `18080`。**未完成**：Tailscale 登录（当前 `NeedsLogin`）、Funnel 控制台批准、真实浏览器 Passkey 注册/登录、Funnel 转发头与 WSS 实测；因此远程入口当前未对外可用，不计入整项验收 |
 | 待机主操作 | **仅剩**：ChatGPT 官方授权（Windows 终端运行 `python scripts\callback.py` → `/siwc/admin` 点 Continue with ChatGPT → 核对额外积分处于关闭）→ 授权后 `/siwc/admin` 勾选模型 → Codex device-auth 登录 → GPT 最小连通性验证（1 个较老/轻量模型、1 条极短消息）；以及启用远程入口（`pwsh -NoProfile -File remote\scripts\remote.ps1 setup` 打开 Tailscale 登录链接完成授权并在控制台批准 Funnel，再 `remote.ps1 enroll` 用一次性链接注册 Passkey，见 `remote/README.md`）。创建管理员、Functions、`/openai/config`、Machine、remote 网关安装已完成，无需重复 |
 | 外部依赖 | 远程入口采用零域名方案（Tailscale Funnel + 自建 WebAuthn 网关），已部署但未配置 fail-closed，待机主完成 Tailscale 登录与 Passkey 注册；`gateway/nginx.conf.example` 仅为未启用示例（`_mfa_verify` 默认 `return 403`）；安卓真机未接入 |
 
@@ -95,7 +95,7 @@
 - **环境**：已启用的 HTTPS 与 MFA 入口、外网匿名窗口、已登录本人账号、安卓手机与电脑。当前远程入口（`remote/`：Tailscale Funnel + WebAuthn/Passkey 网关）已部署但未配置 fail-closed，Tailscale 尚未登录，**尚无对外可达的 HTTPS/MFA 入口**。
 - **步骤**：从外网匿名请求网页、聊天和附件；本人登录并退出后复查刷新、回退和附件直链；检查管理接口、终端入口和内部密钥不可直达；安卓分别用移动数据和电脑访问。
 - **预期**：未登录只看到认证入口或拒绝响应，不能直达终端、管理接口或内部密钥；退出后不能继续拉取私有内容；安卓移动数据和电脑均可访问。
-- **实际**：仅本机暴露面已收敛：webui 绑定 `127.0.0.1:18080`，terminal 未发布端口，无明文外网监听；`gateway/nginx.conf.example` 未启用。`remote/` 网关模块级测试覆盖了未登录 302/401、封禁路由 404、退出后 401 等（55 单测 + 57 黑盒 + 16 自检），但不替代外网真机测试。未做外网匿名、多因素、退出后重放或移动网络访问测试。
+- **实际**：仅本机暴露面已收敛：webui 绑定 `127.0.0.1:18080`，terminal 未发布端口，无明文外网监听；`gateway/nginx.conf.example` 未启用。`remote/` 网关模块级测试覆盖了未登录 302/401、封禁路由 404、退出后 401 等（70 单测 + 122 黑盒 + 16 自检），但不替代外网真机测试。未做外网匿名、多因素、退出后重放或移动网络访问测试。
 - **证据**：`compose.yaml`、`gateway/nginx.conf.example`、`docs/remote-review-2026-12-25.md`；无外网记录。
 - **结论**：**阻塞**（远程入口待机主完成 Tailscale 登录授权与 Passkey 注册；外网匿名/退出后重放/移动网络真机测试未做）。
 
@@ -235,3 +235,17 @@ python -B -X utf8 scripts/test_callback.py
 |上线前|原复审记录提及内部连接密钥曾出现在工具输出，未确认轮换。|先轮换 SIWC 内部密钥和终端密钥，同步机主本机的连接配置并复测。勿输出密钥。|
 
 复现命令见 [remote 操作说明](remote/README.md#9-测试与验收状态)。回退时按提交逆序撤销相关源码变更，保持公网关闭，保留卷和凭据。现有服务不需要因本次源码提交而回滚。
+
+## 十、2026-12-25 19:45 上线前修复、测试扩容与重装复验
+
+本轮不改 T01–T11 结论（**通过 0 项，失败 0 项，阻塞 11 项**），仅处理已授权的上线前项并扩充离线测试。
+
+| 项 | 实际执行 | 验证 |
+|---|---|---|
+| 重装最新网关 | `remote-ctl.sh install` 幂等重装（未配 `public_origin`、未登录 Tailscale）；部署目录与仓库 `diff -qr` 为空，`app.py` sha256 两边一致（前 8 位 `c0e53ab3`） | `owu-remote-gateway=active`、healthz 200 `configured:false`、webui healthy、terminal Up、`/health` `{"status":true}`；`selftest.sh` RC=0 |
+| terminal 连接密钥轮换 | DB `machines.connections` 仅 1 条 `owu-terminal`（bearer，64 字节）未改；备份 DB 到 `/root/owu-mobile-backup-20261225-202417/`；停 webui → 更新 `/opt/owu-mobile/secrets/terminal`（`openssl rand -hex 32`，保持 `1000:1000 0400`，与 `docs/restore.md:154` 契约一致）→ 启动 webui → `docker compose up -d --no-deps --force-recreate terminal` | webui 容器内请求 `terminal:8000/files/list`：无 auth 401、旧 key 401、新 key 200；webui healthy；SIWC 密钥未动（哈希一致） |
+| 清理交接文件 | 删除仓库根未跟踪的 `CODEX_HANDOFF.md` | 未纳入 git |
+| 修复重复凭证 500 | `store.py` 新增 `CredentialExistsError`（`add_credential` 捕获 `sqlite3.IntegrityError`）；`app.py` 在 `enroll_verify` 消费令牌前先查 `get_credential_by_id`，重复返回 409 `{"detail":"credential already exists"}` 且不烧令牌；`account_passkey_verify` 重复亦 409；`DESIGN.md` 契约同步 | 新增 3 条回归测试通过 |
+| 测试扩容 | 并行新增：Funnel/代理信任 17 项（`test_funnel_trust.py`）、WebAuthn/Passkey 与页面 JS 24+5+3 项、代理/上传/流式/限流/会话/WS 24 项、运维脚本文本 57 项 | gateway 单测 70（WSL skip 1；Windows `test_pages.py` 6 OK）、黑盒 122、`tests_ops` 62、集成 16；`selftest.sh` 5 步全过 `SELFTEST_OK` |
+
+**仍只能真机验证**：Tailscale 登录与 Funnel 控制台批准、真实 Funnel 转发头与 WSS、真实浏览器 Passkey/生物识别、Android/锁屏/重启（T07–T11）、真实大文件 multipart 上传、真实 `remote.ps1` 驱动 wsl 退出码、`runuser` admin wrapper 真实链路。**已记录不改**：`uninstall.sh` 会删整个 `/opt/owu-remote`（含 venv）但不动 `/opt/owu-mobile`；`funnel_up` 返回 11 前若 origin 原为空会先写 `public_origin`（网关仍 fail-closed 到映射核实）。

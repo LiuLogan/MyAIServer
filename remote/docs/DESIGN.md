@@ -35,10 +35,10 @@
 | POST | `/__owu_remote/logout-all` | 是 | 是 | 撤销全部会话 | 200；401 无会话；403 CSRF；503 |
 | GET | `/__owu_remote/enroll` | 否 | Host/Origin 校验 | 录入页 HTML（令牌在 URL fragment） | 200 / 403 / 503 |
 | POST | `/__owu_remote/enroll/options` | 否 | 是 | 校验录入令牌（peek，不消费），生成注册挑战 | 200；403 令牌无效；503 |
-| POST | `/__owu_remote/enroll/verify` | 否 | 是 | 校验注册响应，消费令牌，落凭证并建会话 | 200；401 失败；403 令牌无效；429；503 |
+| POST | `/__owu_remote/enroll/verify` | 否 | 是 | 校验注册响应，消费令牌，落凭证并建会话 | 200；401 失败；403 令牌无效；409 凭证已存在（`credential already exists`，不消费令牌）；429；503 |
 | GET | `/__owu_remote/account` | 是 | 否 | 账户页（凭证列表 + 追加 Passkey + 登出） | 200；无会话 302 到登录页；503 |
 | POST | `/__owu_remote/account/passkey/options` | 是 | 是 | 已登录状态下追加凭证的注册挑战 | 200；401 无会话；403 CSRF；503 |
-| POST | `/__owu_remote/account/passkey/verify` | 是 | 是 | 校验追加凭证响应并落库（不新建会话） | 200；401 无会话/失败；403 CSRF；503 |
+| POST | `/__owu_remote/account/passkey/verify` | 是 | 是 | 校验追加凭证响应并落库（不新建会话） | 200；401 无会话/失败；403 CSRF；409 凭证已存在；503 |
 | ANY | `/{tail:.*}` | 代理前校验 | 代理前校验 | 反向代理到上游（HTTP / WebSocket） | 见 §7、§9 |
 
 > 自有 POST 的 CSRF 规则：`Origin` 必须存在且等于 `public_origin`；`Origin` 缺失时 `_csrf_ok` 返回 False（不视为合法跨站豁免）。`login`/`enroll` 页面 GET 走 `_origin_ok`：`Origin` 缺失放行，存在则必须匹配。

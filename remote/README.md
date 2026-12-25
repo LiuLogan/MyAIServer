@@ -251,17 +251,17 @@ pwsh -NoProfile -File remote\scripts\remote.ps1 <action> [参数]
 
 ## 9. 测试与验收状态
 
-**本轮仅完成代码修复和离线验证。** 机主暂离电脑，运行实例未升级。旧部署的健康检查不能证明新代码已上线。WSL 内从仓库根执行以下命令可分开验证。
+**最新代码已重新部署并完成上线前修复。** 2026-12-25 晚通过 `remote-ctl.sh install` 幂等重装网关，部署目录与仓库 `diff -qr` 为空、`owu-remote-gateway` = `active`、`healthz` 200 且 `configured=false`（fail-closed 未变）；同期完成 terminal 连接密钥轮换（`/opt/owu-mobile/secrets/terminal` 与 WebUI DB 中 `owu-terminal` 配置同步，验证无 auth 401 / 旧 key 401 / 新 key 200，SIWC 密钥未改动）；并修复重复凭证登记返回 500 的问题（重复 `credential_id` 现在返回 409 `{"detail":"credential already exists"}`，`enroll/verify` 路径不消费录入令牌）。WSL 内从仓库根执行以下命令可分开验证。
 
 ```bash
-bash remote/scripts/selftest.sh --offline
-python3 -m unittest discover -s remote/tests_ops
-# 以下仅用于获准恢复部署后，需本机 WebUI 已启动
 bash remote/scripts/selftest.sh
+python3 -m unittest discover -s remote/tests_ops
 /opt/owu-remote/venv/bin/python remote/scripts/check-upstream.py --installed
+# 离线（不依赖已部署服务）：
+bash remote/scripts/selftest.sh --offline
 ```
 
-新代码的 65 项单测在 WSL 通过 64 项，缺少 Node 的一项在 Windows 通过。另有 57 项黑盒、16 项隔离集成和 5 项运维检查通过。WSL 没有 Node 时，在项目根目录用 PowerShell 运行 `$env:PYTHONPATH="remote/gateway"; python -m unittest discover -s remote/gateway/tests -p test_pages.py`。脚本测试使用合成浏览器环境。真实 Passkey、已安装版本的 Socket.IO 升级、公网和安卓仍待验证。
+2026-12-25 晚实测：gateway 单测 **70** 项（WSL `OK (skipped=1)`，缺少 Node 的页面脚本测试在 Windows 通过 6 项）、独立黑盒 **122** 项、隔离集成 **16** 项、运维脚本离线检查 **62** 项（`remote/tests_ops`，不在 `selftest.sh` 内，需手工跑）。WSL 没有 Node 时，在项目根目录用 PowerShell 运行 `$env:PYTHONPATH="remote/gateway"; python -m unittest discover -s remote/gateway/tests -p test_pages.py`。脚本测试使用合成浏览器环境。真实 Passkey、真实 Funnel 转发头/WSS、已安装版本的 Socket.IO 升级、公网和安卓仍待验证。
 
 ### 修复前基线（以下实测只对应原版本）
 
