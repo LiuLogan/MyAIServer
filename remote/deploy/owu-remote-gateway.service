@@ -9,6 +9,8 @@ User=owu-remote
 Group=owu-remote
 EnvironmentFile=/etc/owu-remote/gateway.env
 Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+UMask=0077
 WorkingDirectory=/opt/owu-remote/app
 ExecStart=/opt/owu-remote/venv/bin/python -m owu_remote
 Restart=on-failure

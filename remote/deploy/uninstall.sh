@@ -14,7 +14,10 @@ done
 [ "$(id -u)" = "0" ] || { echo "uninstall: must run as root in WSL" >&2; exit 1; }
 
 SERVICE="owu-remote-gateway"
-systemctl disable --now "$SERVICE.service" >/dev/null 2>&1 || true
+bash "$(dirname "${BASH_SOURCE[0]}")/../scripts/remote-ctl.sh" funnel-down
+if [ -f "/etc/systemd/system/$SERVICE.service" ]; then
+  systemctl disable --now "$SERVICE.service" >/dev/null
+fi
 systemctl reset-failed "$SERVICE.service" >/dev/null 2>&1 || true
 
 rm -f /etc/systemd/system/"$SERVICE.service" /usr/local/sbin/owu-remote-admin

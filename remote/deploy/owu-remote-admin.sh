@@ -21,7 +21,8 @@ fi
 # 配置文件权限 0640 root:owu-remote；runuser 同时切换到 owu-remote 主组，具备组读权限。
 # admin CLI 以模块方式运行（python -m owu_remote.admin），需要 PYTHONPATH 指向 app 目录；
 # runuser 可能把 cwd 切到目标用户家目录，因此不能依赖 cwd 导入。
-exec runuser -u owu-remote -- env \
+exec runuser -u owu-remote -- env -i \
+  PATH="$PATH" PYTHONSAFEPATH=1 PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 \
   PYTHONPATH="/opt/owu-remote/app" \
   OWU_REMOTE_CONFIG_FILE="$CONFIG_FILE" \
   "$VENV_PY" -m owu_remote.admin "$@"
