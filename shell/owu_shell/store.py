@@ -165,15 +165,14 @@ class Store:
         return dict(row) if row else None
 
     def resolve_owner_username(self, configured: str | None) -> str | None:
-        """Resolve the quota owner: configured username, else earliest registered user."""
-        if configured:
-            row = self.get_user_by_username(normalize_username(configured))
-            if row:
-                return row["username"]
-        with self._connect() as con:
-            row = con.execute(
-                "SELECT username FROM users ORDER BY created_at ASC, rowid ASC LIMIT 1"
-            ).fetchone()
+        """Resolve the explicitly configured owner account, if it exists.
+
+        Deliberately no fallback to the earliest registered user: missing or
+        invalid owner configuration must deny owner-only operations.
+        """
+        if not isinstance(configured, str) or not configured.strip():
+            return None
+        row = self.get_user_by_username(normalize_username(configured))
         return row["username"] if row else None
 
     @staticmethod

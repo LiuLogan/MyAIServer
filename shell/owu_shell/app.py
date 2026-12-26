@@ -16,6 +16,7 @@ import json
 import re
 import sqlite3
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -114,6 +115,13 @@ def _session_user(request: web.Request) -> tuple[dict | None, str | None]:
     return user, token
 
 
+def _is_owner(request: web.Request, user: dict) -> bool:
+    cfg: Config = request.app[CONFIG_KEY]
+    store: Store = request.app[STORE_KEY]
+    owner = store.resolve_owner_username(cfg.owner_username)
+    return owner is not None and user.get("username_norm") == normalize_username(owner)
+
+
 async def _read_json(request: web.Request) -> tuple[dict | None, web.Response | None]:
     try:
         data = await request.json()
@@ -166,6 +174,11 @@ async def register(request: web.Request) -> web.Response:
     async with request.app[REGISTER_LOCK_KEY]:
         if store.username_exists(username_norm):
             return _error(409, "用户名已被占用")
+        if cfg.owner_username and username_norm == normalize_username(cfg.owner_username):
+            # The configured owner account must already exist (verified by the
+            # operator before enabling this setting); a newcomer cannot claim
+            # owner rights by registering the reserved name first.
+            return _error(403, "该用户名已预留为机主账号，不能通过注册抢占")
         user_id = uuid.uuid4().hex
         upstream_email = derive_upstream_email(secret, username_norm)
         upstream_password = derive_upstream_password(secret, upstream_email)
@@ -688,9 +701,7 @@ async def quota_route(request: web.Request) -> web.Response:
     if not user:
         return _error(401, "未登录")
     cfg: Config = request.app[CONFIG_KEY]
-    store: Store = request.app[STORE_KEY]
-    owner = store.resolve_owner_username(cfg.owner_username)
-    if owner is None or user["username"] != owner:
+    if not _is_owner(request, user):
         return _error(403, "额度信息仅机主可见")
     auth_path = cfg.codex_auth_path or Path.home() / ".codex" / "auth.json"
     result = await quota.fetch_quota(auth_path, cfg.quota_url)
@@ -703,6 +714,8 @@ async def codex_targets(request: web.Request) -> web.Response:
     user, token = _session_user(request)
     if not user:
         return _error(401, "未登录")
+    if not _is_owner(request, user):
+        return _error(403, "Codex 终端执行仅机主可用")
     result = await codex.build_targets(request.app[UPSTREAM_KEY])
     response = _json(result)
     _set_session_cookie(response, token, request.app[CONFIG_KEY])
@@ -723,6 +736,8 @@ async def codex_sessions_list(request: web.Request) -> web.Response:
     user, token = _session_user(request)
     if not user:
         return _error(401, "未登录")
+    if not _is_owner(request, user):
+        return _error(403, "Codex 终端执行仅机主可用")
     try:
         target = await _selected_target(request)
         codex.require_available(target)
@@ -737,6 +752,8 @@ async def codex_sessions_create(request: web.Request) -> web.Response:
     user, token = _session_user(request)
     if not user:
         return _error(401, "未登录")
+    if not _is_owner(request, user):
+        return _error(403, "Codex 终端执行仅机主可用")
     data, bad = await _read_json(request)
     if bad is not None:
         return bad
@@ -753,6 +770,11 @@ async def codex_sessions_create(request: web.Request) -> web.Response:
 
 
 async def _codex_session_owner(request: web.Request, session_id: str) -> web.Response | None:
+    user, _token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    if not _is_owner(request, user):
+        return _error(403, "Codex 终端执行仅机主可用")
     # Session records are bound to the shell user once the terminal is wired.
     # The terminal is currently unreachable, so session reads fail closed.
     return _error(503, codex.BLOCKED_MESSAGE)
@@ -778,11 +800,42 @@ async def _status_payload(request: web.Request, force: bool = False) -> dict[str
     return await status_adapter.collect_status(cfg, force=force)
 
 
+def _basic_status_payload() -> dict[str, Any]:
+    """Sanitized availability summary for non-owner users; no internal probes."""
+    checked_at = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    return {
+        "scope": "basic",
+        "overall": "ok",
+        "summary": "基础入口可访问；详细诊断、日志与报告仅机主可见",
+        "checked_at": checked_at,
+        "refresh_seconds": 30,
+        "items": [
+            {
+                "id": "entry",
+                "name": "服务入口",
+                "status": "ok",
+                "message": "薄壳入口可正常访问",
+                "checked_at": checked_at,
+            },
+            {
+                "id": "diagnostics",
+                "name": "详细诊断",
+                "status": "disabled",
+                "message": "仅机主可查看详细体检、日志与报告",
+                "checked_at": checked_at,
+            },
+        ],
+    }
+
+
 async def status(request: web.Request) -> web.Response:
     user, token = _session_user(request)
     if not user:
         return _error(401, "未登录")
-    payload = await _status_payload(request)
+    if _is_owner(request, user):
+        payload = {**await _status_payload(request), "scope": "owner"}
+    else:
+        payload = _basic_status_payload()
     response = _json(payload)
     _set_session_cookie(response, token, request.app[CONFIG_KEY])
     return response
@@ -792,7 +845,9 @@ async def status_check(request: web.Request) -> web.Response:
     user, token = _session_user(request)
     if not user:
         return _error(401, "未登录")
-    payload = await _status_payload(request, force=True)
+    if not _is_owner(request, user):
+        return _error(403, "主动诊断仅机主可用")
+    payload = {**await _status_payload(request, force=True), "scope": "owner"}
     response = _json(payload)
     _set_session_cookie(response, token, request.app[CONFIG_KEY])
     return response
@@ -802,6 +857,8 @@ async def status_report(request: web.Request) -> web.Response:
     user, token = _session_user(request)
     if not user:
         return _error(401, "未登录")
+    if not _is_owner(request, user):
+        return _error(403, "详细报告仅机主可见")
     payload = await _status_payload(request)
     report = status_adapter.build_report(payload)
     if not isinstance(report, str):
@@ -820,6 +877,8 @@ async def status_logs(request: web.Request) -> web.Response:
     user, token = _session_user(request)
     if not user:
         return _error(401, "未登录")
+    if not _is_owner(request, user):
+        return _error(403, "诊断日志仅机主可见")
     component = request.match_info["component"]
     try:
         lines = int(request.query.get("lines", "200"))
