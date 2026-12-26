@@ -455,3 +455,22 @@
 - **验收文档**：`work/review-preplan.md`、`work/review-final.md`、`work/acceptance.md`、`work/api-contract.md`（v0.1 草案）、`work/vault-design.md`、`work/diagnostics-schema.md`。
 - **收束审查（`work/review-final.md`）**：结论 GO-WITH-MUST-FIX；两条提交阻断项已闭环——`.gitignore` 追加 `frontend-patch/`；前端编辑/删除按钮已接通后端路由（旧占位文案清除，e2e 新增 5 条）。可后续项（不阻断）：`client_msg_id` 幂等承诺/断连停止责任在契约中兑现或删去、quota 邮箱掩码、重新生成、snapshot 事件前端接入、清理上游预留未用方法。
 - **独立验收阶段 B（`work/acceptance.md`、`work/acceptance/b-*.log`、`b-real-*.json`）**：逐条 OWU-001～014 已给 pass/partial/blocked/fail 判定与证据；发现的两项实测缺陷 D1（跨用户详情 502）与 D2（Codex 在线口径不一致）已分别由后端、诊断模块修复并补用例（全量 116 项 OK）；其余 blocked 均为外部依赖（completion 访问控制、终端仅私网/云节点未部署、OWU-001 补丁入库持久化、vault 登录合并方案），未伪造可用。观察项 O1：`codex_cli` 在多探针并发 `docker compose exec` 下可能瞬时失败，已加单次重试与失败分类缓解。
+
+---
+
+## 2026-12-26 T-009 阶段进展（待机主批准单模型试点）
+
+- **阶段 1 权限收口（提交 `cbe2fc8`）**：`resolve_owner_username` 不再回退最早注册用户，只接受显式配置且已存在的机主账号；预设但尚未存在的机主名禁止新注册（403、不调上游）；`/api/quota`、`/api/status/check|report|logs/*`、`/api/codex/*` 均在服务端校验机主且拒绝时不调用上游/采集器；普通登录用户 `GET /api/status` 仅得脱敏基础摘要（`scope=basic`），不触发 18 项体检。
+- **测试**：`test_quota.py` 9 项、`test_status.py` 6 项、`test_codex.py` 6 项通过（覆盖未登录/普通用户/机主/配置缺失/配置无效/抢注预设名）；薄壳全量离线 `128 tests OK`。
+- **只读核对结论**：
+  - 管理员 `GET /api/v1/models` 可见 9 个 `source=chatgpt-connect` 模型；普通测试用户 `realm01`（role=user）请求 `/api/v1/models`、机器维度与 `/api/v1/models/list` 均为 0 条。
+  - `webui.db` 只读查询：用户组 0、`model` 表 0 行、`access_grant` 0 行；`default_metadata/default_params/router.models` 为空；容器未设 `BYPASS_MODEL_ACCESS_CONTROL`。因此没有可复用的既有授权项，也不存在会被同 ID 覆盖遮蔽的现有模型配置。
+  - 薄壳补全发送身份是映射用户自己的 Open WebUI token（`upstream.py:completion_stream` → `_user_token`），不是 admin。上游拒绝原因：普通用户没有登记模型行，`check_model_access` 抛 `Model not found`（`model_unregistered`），`main.py` 包装为 HTTP 400 `{"detail":"Model not found"}`。
+  - 同 ID 覆盖路径可行：`POST /api/v1/models/model/access/update` 会自动创建最小模型行（`base_model_id=null`）；`get_all_models` 对同 ID 的自定义行就地合并、保留 `source/connection_type/provider/urlIdx` 等连接器顶层字段；删除该行会连带删除该模型授权（`Models._delete_models`）。
+- **待机主明确批准（未执行授权变更，未发真实补全）**：
+  - 单个模型：`gpt-5.6-luna`（显示名 `ChatGPT/GPT-5.6-Luna`；测试档位选 `low`）。
+  - 测试用户：现有普通用户 `realm01`（不新建用户组；`realm02` 保持无权限用于跨用户拒绝验收）。
+  - 最小权限：仅一条该模型 `read` 授权给 `realm01`，不授 write、不通配、不全员放开；显式保留原展示名。
+  - 回退：`POST /api/v1/models/model/delete` `{id:"gpt-5.6-luna"}` 删除本轮新增模型行并连带清授权，复核 `model`/`access_grant` 均回 0；不重建容器。
+  - 预算：最多 6 次短补全，首次权限拒绝即停；按既有 Codex Plus 快照（5h 余 92%、周余 99%）预留约 ≤6% 周额度上限，实际以订阅后台为准。
+- 在机主批准前，T-009 保持 `blocked`；T-003/T-004 真机回环继续 blocked，不伪造可用。

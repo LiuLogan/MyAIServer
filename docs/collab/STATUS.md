@@ -4,7 +4,7 @@
 - 分支 / 代码基线：`main`（本轮：薄壳全量 issue 实现 + 文档回填，提交见 `git log`）
 - 运行/部署状态：WSL2 Docker Open WebUI 0.14.3（`127.0.0.1:18080`）healthy、`owu_mobile-terminal-1` running；薄壳 `shell/` 本地 venv 测试通过，尚未接入生产入口（默认仅 `127.0.0.1:18081`）；`remote/` 网关 `public_origin` 未配置（fail-closed）。
 - 测试基线：
-  - `shell/`（Windows venv Python 3.13.16 + aiohttp 3.14.5）：`cd shell; ..\.local\shell-venv\Scripts\python.exe -m unittest discover -s tests` → **116 项通过**（2026-12-26；既有 27 + 新增 models/messages/files/quota/codex/status/vault/diagnostics/static-ui 等）。
+  - `shell/`（Windows venv Python 3.13.16 + aiohttp 3.14.5）：`cd shell; ..\.local\shell-venv\Scripts\python.exe -m unittest discover -s tests` → **128 项通过**（2026-12-26；含 T-009 权限用例，`test_quota` 9、`test_status` 6、`test_codex` 6）。
   - Playwright e2e（node v22 + playwright-core 1.66 + 本机 Chrome，mock 后端，无真人点击）：`node shell/tests/e2e/run.mjs` → **39/39 PASS**（2026-12-26）。
   - `node --check shell/static/app.js` 通过。
   - 原有离线/回调测试：`scripts/test_offline.py`（17 项）、`scripts/test_callback.py`（8 项）本轮未重跑。
@@ -17,13 +17,14 @@
   - T-006 Codex 页面（OWU-010/011）：页面+targets 完成；会话执行 blocked
   - T-007 凭据保险箱（OWU-013）：vault 模块+CLI+28 测试+设计文档完成；登录合并待用户确认
   - T-008 诊断与红绿灯（OWU-014）：18 项自检+doctor+状态 API+前端面板完成
+  - T-009 机主权限收口与单模型真实续聊验收：阶段 1 权限修复已提交 `cbe2fc8`（不回退最早用户、禁止抢注预设机主名、额度/诊断/日志/报告/Codex 服务端机主校验、普通用户脱敏状态摘要），三组指定单测与全量 128 项通过；阶段 2 只读核对完成，**blocked 等待机主批准单模型试点授权**（方案见 T-009 进展节）
 - 阻塞：
-  1. **completion 访问控制**：Open WebUI 0.14.3 对未登记的连接器基础模型仅 admin 可用（`check_model_access` → `Model not found`）；映射普通用户 token 调 `/api/chat/completions` 被上游 400/403 拒绝（薄壳已快速 fail-closed）。需用户在三条路径拍板（覆盖模型+访问授权 / `BYPASS_MODEL_ACCESS_CONTROL=true` 需重建容器 / admin token 生成），详见 `docs/ISSUES.md` 末节与 `work/api-contract.md` §3.2。
+  1. **completion 访问控制（T-009 单模型试点待批准）**：管理员目录可见 9 个 `chatgpt-connect` 模型，但 `webui.db` 的 `model`/`access_grant`/`group` 均为 0，普通测试用户 `realm01` 目录可见 0 条；上游对普通用户未登记模型返回 400 `Model not found`（`model_unregistered`）。已确认可经管理端 `/api/v1/models/model/access/update` 为单个模型建立同 ID 最小覆盖行并只授 `realm01` read（不遮蔽现有配置、保留连接器路由、删行可回退）；**等待机主明确批准候选模型 `gpt-5.6-luna`、测试用户 `realm01`、最小 read、回退与预算后执行**；获批准前不发真实模型请求。
   2. Open Terminal API 仅在 compose 私网（宿主机 `127.0.0.1:8000` 不通）→ OWU-010/011 会话执行 blocked；云电脑节点未部署 → 云端目标 `disabled`（不误报红、不回退）。
   3. OWU-001 原版补丁在 `frontend-patch/` 未跟踪、未提交、仅 `docker cp` 注入运行容器 → 运行态回归 19/19 PASS，但交付 blocked；报告 `C:\Users\lxl\Doubao\chats\2026-12-25\new-chat-67\openwebui-route-fix-report.md`。
   4. OWU-013 登录合并 A/B 方案待用户确认；本轮只落独立 vault 模块，未替换现有登录（方案确认前不改）。
 - 下一步：
-  1. 用户拍板 completion 访问控制路径 → 契约 frozen v1 + 真机回环 T-003/T-004（流式/保存/停止/附件/编辑删除）；
+  1. 机主批准 T-009 单模型试点 → 仅对 `gpt-5.6-luna` 与 `realm01` 写入最小 read 授权，按阶段 3 顺序做真实续聊/停止/重连/思考档位/附件验收并记录回退；通过后再更新 T-003/T-004 与契约；
   2. OWU-001 补丁入库并走持久化部署（compose 挂载或镜像内构建），重建后重跑回归；
   3. OWU-013 选定单一入口方案后接入登录；
   4. 终端/云电脑节点可达后接 Codex 会话执行；

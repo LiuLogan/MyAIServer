@@ -18,7 +18,7 @@
 - **登录**：用户名 + 密码（4–128 位）；不做邮箱、验证码、找回密码、二次验证。密码只存 PBKDF2 哈希。
 - **永不掉线**：`sessions` 表无过期时间；Cookie `HttpOnly`、`SameSite=Lax`、`Max-Age=10 年`，每次已登录访问续期。
 - **密码不进浏览器**：上游用户密码由 `secret.key` + 邮箱派生，不存明文；上游 token 只留服务端内存；`/api/quota` 只读 `~/.codex/auth.json`（`OWU_SHELL_CODEX_AUTH_PATH` 可覆盖），不刷新不改写不返回 token。
-- **受众**：`/api/quota` 仅机主可见（`OWU_SHELL_OWNER_USERNAME`，缺省最早注册用户；非机主 403）。
+- **受众**：`/api/quota`、`/api/status/check|report|logs/*`、`/api/codex/*` 仅机主可用；机主只认显式配置 `OWU_SHELL_OWNER_USERNAME` 且已存在的账号，未配置/无效时拒绝专属操作，不回退最早注册用户；预设但尚未创建的机主名拒绝新注册（403），需先创建机主账号再配置。普通登录用户 `GET /api/status` 仅见脱敏基础可用性摘要。
 - **边界**：默认只监听 `127.0.0.1:18081`，不直接裸露公网；公网访问走 `remote/` 网关或前置认证。
 
 ## 文件
@@ -51,7 +51,7 @@
 | `OWU_SHELL_ADMIN_PASSWORD` | 无 | 仅测试用管理员密码（生产请用文件） |
 | `OWU_SHELL_UPSTREAM_TIMEOUT` | `20` | 上游超时秒数 |
 | `OWU_SHELL_COOKIE_SECURE` | `false` | 经 HTTPS 入口访问时设为 `true` |
-| `OWU_SHELL_OWNER_USERNAME` | 最早注册用户 | 额度机主用户名（非机主 `/api/quota` 403） |
+| `OWU_SHELL_OWNER_USERNAME` | 无（必须显式配置） | 机主用户名；未配置/不存在时所有机主专属操作 403，不回退最早用户；账号需先创建再配置 |
 | `OWU_SHELL_CODEX_AUTH_PATH` | `~/.codex/auth.json` | 只读 Codex 登录文件路径（额度） |
 | `OWU_SHELL_QUOTA_URL` | `https://chatgpt.com/backend-api/wham/usage` | 额度接口（非公开，失败降级） |
 
