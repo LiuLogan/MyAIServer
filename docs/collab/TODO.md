@@ -10,6 +10,7 @@
 | T-006 | 独立 Codex 页面与本地/云电脑目标选择 | P1 | doubao | shell | T-002 | blocked（页面与 targets 完成；会话执行待终端可达/云节点部署） | [T-006](tasks/T-006.md) |
 | T-007 | 凭据保险箱：单一入口主密码 + 内部凭据加密托管 | P1 | doubao | shell | - | review（独立模块完成；登录合并方案待用户确认） | [T-007](tasks/T-007.md) |
 | T-008 | 依赖状态自检、诊断日志与红绿灯面板 | P1 | doubao | shell | - | review（离线+真机接口+e2e 完成） | [T-008](tasks/T-008.md) |
+| T-009 | 机主权限收口与单模型真实续聊验收 | P0 | doubao | shell | T-001、T-002 | todo | [T-009](tasks/T-009.md) |
 
 说明：
 - 需求来源与用户验收口径见 [`docs/ISSUES.md`](../ISSUES.md)（OWU-001～OWU-014）与 GitHub issue。
