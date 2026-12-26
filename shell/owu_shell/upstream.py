@@ -16,6 +16,7 @@ import base64
 import hashlib
 import hmac
 import json
+import time
 from typing import Any
 from urllib.parse import quote
 
@@ -160,6 +161,57 @@ def _is_email_taken_error(status: int, payload: Any) -> bool:
     return "email" in lowered and ("taken" in lowered or "exist" in lowered or "in use" in lowered or "registered" in lowered)
 
 
+def _file_card(file: Any, source: str) -> dict | None:
+    if not isinstance(file, dict):
+        return None
+    fid = file.get("id")
+    name = file.get("name") or file.get("filename") or ""
+    if not fid and not name:
+        return None
+    return {
+        "id": str(fid) if fid is not None else "",
+        "name": str(name),
+        "size": file.get("size") if isinstance(file.get("size"), int) else None,
+        "mime": file.get("meta", {}).get("content_type")
+        if isinstance(file.get("meta"), dict)
+        else file.get("content_type"),
+        "download_url": f"/api/files/{fid}" if fid is not None else None,
+        "source": source,
+    }
+
+
+def _message_files(msg: dict) -> tuple[list[dict], list[dict]]:
+    files: list[dict] = []
+    attachments: list[dict] = []
+    raw_files = msg.get("files")
+    if isinstance(raw_files, dict):
+        raw_files = list(raw_files.values())
+    if isinstance(raw_files, list):
+        for entry in raw_files:
+            card = _file_card(entry, "generated" if msg.get("role") == "assistant" else "upload")
+            if card:
+                (files if msg.get("role") == "assistant" else attachments).append(card)
+    return files, attachments
+
+
+def _message_reasoning(msg: dict) -> dict | None:
+    reasoning = msg.get("reasoning")
+    summary = None
+    if isinstance(reasoning, dict):
+        summary = reasoning.get("summary") or reasoning.get("text")
+    elif isinstance(reasoning, str):
+        summary = reasoning
+    meta = msg.get("meta") if isinstance(msg.get("meta"), dict) else {}
+    started = meta.get("response_started_at")
+    ended = meta.get("response_ended_at")
+    duration_ms: int | None = None
+    if isinstance(started, (int, float)) and isinstance(ended, (int, float)) and ended >= started:
+        duration_ms = int((ended - started) * 1000)
+    if summary is None and duration_ms is None:
+        return None
+    return {"summary": summary, "duration_ms": duration_ms}
+
+
 def normalize_chat(payload: dict) -> dict:
     """Normalize Open WebUI chat detail into ``{id, title, messages}``.
 
@@ -186,14 +238,23 @@ def normalize_chat(payload: dict) -> dict:
 
     messages: list[dict] = []
     for index, msg in enumerate(_ordered_messages(source)):
+        if not isinstance(msg, dict):
+            continue
         mid = msg.get("id")
-        messages.append(
-            {
-                "id": str(mid) if mid is not None else f"m{index}",
-                "role": str(msg.get("role") or "assistant"),
-                "content": _message_text(msg.get("content")),
-            }
-        )
+        files, attachments = _message_files(msg)
+        entry = {
+            "id": str(mid) if mid is not None else f"m{index}",
+            "role": str(msg.get("role") or "assistant"),
+            "content": _message_text(msg.get("content")),
+            "reasoning": _message_reasoning(msg),
+            "files": files,
+            "attachments": attachments,
+            "created_at": msg.get("timestamp") if msg.get("timestamp") is not None else None,
+        }
+        tools = msg.get("tools")
+        if isinstance(tools, list) and tools:
+            entry["tools"] = tools
+        messages.append(entry)
     return {
         "id": str(chat_id),
         "title": str(title) if title is not None else "",
@@ -209,6 +270,8 @@ class UpstreamClient:
         self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout))
         self._admin_token: str | None = None
         self._user_tokens: dict[str, str] = {}
+        self._efforts_cache: tuple[float, dict[str, list[str]]] | None = None
+        self._efforts_ttl = 300.0
 
     async def close(self) -> None:
         await self._session.close()
@@ -309,20 +372,230 @@ class UpstreamClient:
 
     async def get_chat(self, *, user: dict, secret: bytes, chat_id: str) -> dict:
         path = "/api/v1/chats/" + quote(chat_id, safe="")
+        # ``_user_token`` signs in the mapped upstream user; a signin failure
+        # raises UpstreamError(status=401) and stays a 502 upstream fault. A
+        # 401/403/404 from the detail endpoint itself means "no such chat or no
+        # access": normalize to 404 and do not retry (the non-owner case keeps
+        # returning 401 after a token refresh), never falling back to admin.
+        token = await self._user_token(user, secret)
+        status, payload = await self._json("GET", path, token=token)
+        if status in (401, 403, 404):
+            raise UpstreamError("会话不存在或无权访问", status=404)
+        if status != 200 or not isinstance(payload, dict):
+            raise UpstreamError("Open WebUI 会话读取失败", status=status)
+        owner = _chat_owner(payload)
+        # Fail closed: detail reads must prove ownership in the payload as
+        # well as through the per-user upstream token.
+        if owner is None or owner != str(user["upstream_user_id"]):
+            raise UpstreamError("会话不存在或无权访问", status=404)
+        return payload
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        token: str | None = None,
+        body: Any = None,
+        form: Any = None,
+    ) -> aiohttp.ClientResponse:
+        headers = {"Accept": "application/json"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        try:
+            return await self._session.request(
+                method, self.base_url + path, json=body, data=form, headers=headers
+            )
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            raise UpstreamError("Open WebUI 不可达") from exc
+
+    async def _models_catalog(self, token: str) -> list[dict]:
+        resp = await self._request("GET", "/api/v1/models", token=token)
+        status = resp.status
+        payload = await resp.json(content_type=None)
+        if status != 200 or not isinstance(payload, dict):
+            raise UpstreamError("Open WebUI 模型目录读取失败", status=status)
+        data = payload.get("data")
+        return data if isinstance(data, list) else []
+
+    async def list_models(self, *, user: dict, secret: bytes) -> list[dict]:
+        token = await self._user_token(user, secret)
+        return await self._models_catalog(token)
+
+    async def list_models_admin(self) -> list[dict]:
+        # Connector models are injected without DB rows; upstream's access
+        # filter hides them from non-admin callers. The catalog (ids/names/
+        # efforts) is not secret, so it is read server-side with the admin
+        # token. Completions still use the per-user token.
+        token = await self._get_admin_token()
+        return await self._models_catalog(token)
+
+    async def admin_model_efforts(self) -> dict[str, list[str]]:
+        now = time.monotonic()
+        if self._efforts_cache and now - self._efforts_cache[0] < self._efforts_ttl:
+            return self._efforts_cache[1]
         for attempt in range(2):
-            token = await self._user_token(user, secret)
-            status, payload = await self._json("GET", path, token=token)
+            token = await self._get_admin_token(force=attempt > 0)
+            resp = await self._request("GET", "/siwc/admin/models", token=token)
+            status = resp.status
             if status == 401 and attempt == 0:
-                self._user_tokens.pop(user["id"], None)
+                self._admin_token = None
                 continue
-            if status in (403, 404):
-                raise UpstreamError("会话不存在或无权访问", status=404)
-            if status != 200 or not isinstance(payload, dict):
-                raise UpstreamError("Open WebUI 会话读取失败", status=status)
-            owner = _chat_owner(payload)
-            # Fail closed: detail reads must prove ownership in the payload as
-            # well as through the per-user upstream token.
-            if owner is None or owner != str(user["upstream_user_id"]):
-                raise UpstreamError("会话不存在或无权访问", status=404)
+            payload = await resp.json(content_type=None)
+            efforts: dict[str, list[str]] = {}
+            if status == 200 and isinstance(payload, dict):
+                for item in payload.get("models") or []:
+                    if isinstance(item, dict) and isinstance(item.get("id"), str):
+                        levels = item.get("reasoning_efforts")
+                        efforts[item["id"]] = levels if isinstance(levels, list) else []
+            self._efforts_cache = (now, efforts)
+            return efforts
+        self._efforts_cache = (now, {})
+        return {}
+
+    async def list_machines(self) -> list[dict]:
+        token = await self._get_admin_token()
+        resp = await self._request("GET", "/api/v1/configs/machines", token=token)
+        status = resp.status
+        payload = await resp.json(content_type=None)
+        if status != 200:
+            return []
+        if isinstance(payload, list):
             return payload
-        raise UpstreamError("Open WebUI 会话读取失败", status=401)
+        if isinstance(payload, dict):
+            for key in ("MACHINE_CONNECTIONS", "items"):
+                if isinstance(payload.get(key), list):
+                    return payload[key]
+        return []
+
+    async def create_chat(self, *, user: dict, secret: bytes, model: str | None) -> dict:
+        token = await self._user_token(user, secret)
+        body = {"chat": {"id": "", "title": "", "models": [model] if model else []}}
+        resp = await self._request("POST", "/api/v1/chats/new", token=token, body=body)
+        status = resp.status
+        payload = await resp.json(content_type=None)
+        if status not in (200, 201) or not isinstance(payload, dict):
+            raise UpstreamError("Open WebUI 新建会话失败", status=status)
+        return payload
+
+    async def upload_file(
+        self,
+        *,
+        user: dict,
+        secret: bytes,
+        filename: str,
+        mime: str | None,
+        data: bytes,
+        metadata: dict | None = None,
+    ) -> dict:
+        token = await self._user_token(user, secret)
+        form = aiohttp.FormData()
+        form.add_field("file", data, filename=filename, content_type=mime or "application/octet-stream")
+        if metadata:
+            form.add_field("metadata", json.dumps(metadata, ensure_ascii=False))
+        resp = await self._request("POST", "/api/v1/files/", token=token, form=form)
+        status = resp.status
+        payload = await resp.json(content_type=None)
+        if status not in (200, 201) or not isinstance(payload, dict):
+            raise UpstreamError("Open WebUI 文件上传失败", status=status)
+        return payload
+
+    async def get_file_meta(self, *, user: dict, secret: bytes, file_id: str) -> dict | None:
+        token = await self._user_token(user, secret)
+        resp = await self._request("GET", "/api/v1/files/" + quote(file_id, safe=""), token=token)
+        status = resp.status
+        if status in (403, 404):
+            return None
+        payload = await resp.json(content_type=None)
+        if status != 200 or not isinstance(payload, dict):
+            return None
+        if str(payload.get("user_id", "")) != str(user["upstream_user_id"]):
+            return None
+        return payload
+
+    async def download_file(self, *, user: dict, secret: bytes, file_id: str) -> tuple[bytes, dict[str, str]]:
+        token = await self._user_token(user, secret)
+        resp = await self._request(
+            "GET",
+            "/api/v1/files/" + quote(file_id, safe="") + "/content?attachment=true",
+            token=token,
+        )
+        status = resp.status
+        if status in (403, 404):
+            raise UpstreamError("文件不存在或无权访问", status=404)
+        if status != 200:
+            raise UpstreamError("Open WebUI 文件下载失败", status=status)
+        data = await resp.read()
+        headers = {k: v for k, v in resp.headers.items()}
+        return data, headers
+
+    async def list_runs(self, *, user: dict, secret: bytes, chat_id: str) -> list[str]:
+        token = await self._user_token(user, secret)
+        resp = await self._request(
+            "GET", "/api/v1/chats/" + quote(chat_id, safe="") + "/runs", token=token
+        )
+        status = resp.status
+        if status in (403, 404):
+            raise UpstreamError("会话不存在或无权访问", status=404)
+        payload = await resp.json(content_type=None)
+        if status != 200 or not isinstance(payload, dict):
+            return []
+        run_ids = payload.get("run_ids")
+        return run_ids if isinstance(run_ids, list) else []
+
+    async def cancel_run(self, run_id: str) -> bool:
+        # Run-level cancel is admin-only upstream; the shell uses its admin
+        # token server-side, never exposing it to the browser.
+        token = await self._get_admin_token()
+        resp = await self._request(
+            "POST", "/api/v1/runs/" + quote(run_id, safe="") + "/cancel", token=token
+        )
+        return resp.status in (200, 201, 204)
+
+    async def completion_stream(
+        self, *, user: dict, secret: bytes, payload: dict
+    ) -> aiohttp.ClientResponse:
+        token = await self._user_token(user, secret)
+        return await self._request("POST", "/api/chat/completions", token=token, body=payload)
+
+    async def save_chat(self, *, user: dict, secret: bytes, chat_id: str, chat_payload: dict) -> bool:
+        token = await self._user_token(user, secret)
+        resp = await self._request(
+            "POST", "/api/v1/chats/" + quote(chat_id, safe=""), token=token, body={"chat": chat_payload}
+        )
+        return resp.status in (200, 201)
+
+    async def append_messages(
+        self, *, user: dict, secret: bytes, chat_id: str, messages: dict[str, dict]
+    ) -> bool:
+        token = await self._user_token(user, secret)
+        resp = await self._request(
+            "POST",
+            "/api/v1/chats/" + quote(chat_id, safe="") + "/messages",
+            token=token,
+            body={"messages": messages},
+        )
+        return resp.status in (200, 201)
+
+    async def update_message(
+        self, *, user: dict, secret: bytes, chat_id: str, message_id: str, content: str
+    ) -> bool:
+        token = await self._user_token(user, secret)
+        resp = await self._request(
+            "POST",
+            "/api/v1/chats/" + quote(chat_id, safe="") + "/messages/" + quote(message_id, safe=""),
+            token=token,
+            body={"content": content},
+        )
+        return resp.status in (200, 201)
+
+    async def delete_message(
+        self, *, user: dict, secret: bytes, chat_id: str, message_id: str
+    ) -> bool:
+        token = await self._user_token(user, secret)
+        resp = await self._request(
+            "DELETE",
+            "/api/v1/chats/" + quote(chat_id, safe="") + "/messages/" + quote(message_id, safe=""),
+            token=token,
+        )
+        return resp.status in (200, 201, 204)

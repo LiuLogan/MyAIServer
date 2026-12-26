@@ -12,6 +12,7 @@ from pathlib import Path
 
 DEFAULT_UPSTREAM = "http://127.0.0.1:18080"
 DEFAULT_ADMIN_EMAIL = "admin@owu-mobile.local"
+DEFAULT_QUOTA_URL = "https://chatgpt.com/backend-api/wham/usage"
 SHELL_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SHELL_DIR.parent
 
@@ -33,6 +34,9 @@ class Config:
     upstream_timeout: float = 20.0
     cookie_secure: bool = False
     static_dir: Path = SHELL_DIR / "static"
+    owner_username: str | None = None
+    codex_auth_path: Path | None = None
+    quota_url: str = DEFAULT_QUOTA_URL
 
     @property
     def db_path(self) -> Path:
@@ -82,6 +86,15 @@ class Config:
         if timeout <= 0:
             raise ValueError("OWU_SHELL_UPSTREAM_TIMEOUT 必须大于 0")
 
+        owner_username = (source.get("OWU_SHELL_OWNER_USERNAME") or "").strip() or None
+
+        codex_auth_raw = (source.get("OWU_SHELL_CODEX_AUTH_PATH") or "").strip()
+        codex_auth_path = Path(codex_auth_raw).expanduser() if codex_auth_raw else None
+
+        quota_url = (source.get("OWU_SHELL_QUOTA_URL") or DEFAULT_QUOTA_URL).strip()
+        if not (quota_url.startswith("http://") or quota_url.startswith("https://")):
+            raise ValueError("OWU_SHELL_QUOTA_URL 必须以 http:// 或 https:// 开头")
+
         return cls(
             upstream=upstream,
             listen_host=listen_host,
@@ -91,4 +104,7 @@ class Config:
             admin_password=admin_password,
             upstream_timeout=timeout,
             cookie_secure=_bool(source.get("OWU_SHELL_COOKIE_SECURE"), False),
+            owner_username=owner_username,
+            codex_auth_path=codex_auth_path,
+            quota_url=quota_url,
         )

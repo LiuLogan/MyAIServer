@@ -8,16 +8,34 @@
 </head>
 <body>
   <main class="shell">
-    <header class="top">
-      <div class="brand">OwuMobile</div>
-      <div id="user-box" class="user-box" hidden>
+    <header class="top" id="top-bar" hidden>
+      <button id="nav-home" type="button" class="nav-brand">对话</button>
+      <div id="quota-bar" class="quota" aria-label="账号额度">
+        <div class="quota-track" id="quota-primary">
+          <span class="quota-label" id="quota-primary-label">5h --</span>
+          <div class="quota-fill" id="quota-primary-fill"></div>
+        </div>
+        <div class="quota-track" id="quota-secondary">
+          <span class="quota-label" id="quota-secondary-label">7d --</span>
+          <div class="quota-fill" id="quota-secondary-fill"></div>
+        </div>
+        <button id="quota-detail" type="button" class="link" hidden>详情</button>
+      </div>
+      <div class="user-box">
         <span id="current-user"></span>
         <button id="logout" type="button" class="link">退出</button>
       </div>
     </header>
 
+    <nav id="main-nav" class="main-nav" hidden>
+      <button type="button" class="nav-btn active" data-route="list">对话</button>
+      <button type="button" class="nav-btn" data-route="codex">Codex</button>
+      <button type="button" class="nav-btn" data-route="status">状态</button>
+      <button type="button" class="nav-btn" data-route="settings">设置</button>
+    </nav>
+
     <section id="auth-view" aria-label="登录或注册">
-      <h1>进入</h1>
+      <h1>OwuMobile</h1>
       <p class="hint">用户名只用于区分各自的对话；密码只需在本设备输入一次。</p>
       <form id="auth-form">
         <label>用户名
@@ -34,29 +52,124 @@
       </form>
     </section>
 
-    <section id="app-view" aria-label="对话列表" hidden>
-      <div id="list-view">
+    <section id="app-view" aria-label="主界面" hidden>
+      <section id="list-view" aria-label="会话列表">
         <div class="section-head">
           <h2>我的对话</h2>
-          <button id="refresh" type="button">刷新</button>
+          <div class="head-actions">
+            <button id="new-chat" type="button" class="primary">新建对话</button>
+            <button id="refresh" type="button">刷新</button>
+          </div>
         </div>
         <p id="chats-error" class="error" role="alert"></p>
         <ul id="chat-list" class="chat-list"></ul>
         <p id="empty" class="muted" hidden>还没有对话</p>
-      </div>
+      </section>
 
       <section id="chat-view" aria-label="对话内容" hidden>
         <div class="section-head">
           <button id="back-to-list" type="button">返回列表</button>
           <h2 id="chat-view-title" class="chat-view-title">对话</h2>
+          <button id="stop-gen" type="button" hidden>停止</button>
         </div>
+        <p id="chat-status-note" class="note" role="status" hidden></p>
         <p id="chat-loading" class="muted" hidden>加载中…</p>
         <p id="chat-detail-error" class="error" role="alert"></p>
         <p id="chat-empty" class="muted" hidden>这个对话还没有消息</p>
         <ol id="message-list" class="message-list"></ol>
+
+        <div id="composer" class="composer" hidden>
+          <div class="model-row">
+            <label class="model-pick">模型
+              <select id="model-select"></select>
+            </label>
+            <label class="reasoning-pick" id="reasoning-row-label">思考强度
+              <select id="reasoning-select"></select>
+            </label>
+          </div>
+          <div id="attachment-chips" class="attachment-chips"></div>
+          <div class="composer-input">
+            <button id="upload-btn" type="button" title="上传附件">附件</button>
+            <input type="file" id="file-input" multiple hidden>
+            <textarea id="message-input" rows="2" placeholder="输入消息…"></textarea>
+            <button id="send" type="button" class="primary">发送</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="codex-view" aria-label="Codex 任务" hidden>
+        <div class="section-head">
+          <h2>Codex 任务</h2>
+        </div>
+        <p id="codex-error" class="error" role="alert"></p>
+        <div class="panel">
+          <h3>执行目标</h3>
+          <div id="codex-targets" class="target-list"></div>
+          <p id="codex-target-note" class="note" hidden></p>
+          <label>工作目录
+            <input id="codex-workdir" type="text" placeholder="例如 /home/user/project" autocomplete="off">
+          </label>
+          <label>任务描述
+            <textarea id="codex-prompt" rows="3" placeholder="要在目标机器上完成的任务"></textarea>
+          </label>
+          <div class="actions">
+            <button id="codex-create" type="button" class="primary">创建会话</button>
+          </div>
+        </div>
+        <h3>最近会话</h3>
+        <ul id="codex-session-list" class="codex-session-list"></ul>
+        <div id="codex-session-detail" class="panel" hidden>
+          <div class="section-head">
+            <h3 id="codex-session-title">会话</h3>
+            <button id="codex-stop" type="button">停止</button>
+          </div>
+          <p id="codex-session-meta" class="muted"></p>
+          <div id="codex-session-events" class="codex-events"></div>
+          <pre id="codex-session-output" class="codex-output"></pre>
+          <pre id="codex-session-diff" class="codex-diff" hidden></pre>
+          <div id="codex-session-files" class="file-cards"></div>
+        </div>
+      </section>
+
+      <section id="status-view" aria-label="状态自检" hidden>
+        <div class="section-head">
+          <h2>状态自检</h2>
+          <div class="head-actions">
+            <button id="status-refresh" type="button">全部重新检测</button>
+            <button id="status-report" type="button">导出诊断报告</button>
+          </div>
+        </div>
+        <p id="status-summary" class="status-summary"></p>
+        <p id="status-auto-note" class="muted"></p>
+        <p id="status-error" class="error" role="alert"></p>
+        <div id="status-items" class="status-list"></div>
+      </section>
+
+      <section id="settings-view" aria-label="精简设置" hidden>
+        <div class="section-head">
+          <h2>设置</h2>
+        </div>
+        <ul id="settings-list" class="settings-list">
+          <li><button type="button" data-setting="chats">对话</button></li>
+          <li><button type="button" data-setting="model">模型与思考强度</button></li>
+          <li><button type="button" data-setting="quota">额度</button></li>
+          <li><button type="button" data-setting="logout">退出登录</button></li>
+        </ul>
+        <p class="hint">其余低频能力保留在后端，不占用日常界面。</p>
       </section>
     </section>
   </main>
+
+  <div id="quota-pop" class="pop-mask" hidden>
+    <div class="pop-card" role="dialog" aria-label="额度详情">
+      <div class="section-head">
+        <h3>额度详情</h3>
+        <button id="quota-pop-close" type="button">关闭</button>
+      </div>
+      <div id="quota-pop-body"></div>
+    </div>
+  </div>
+
   <script src="/assets/app.js"></script>
 </body>
 </html>

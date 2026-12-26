@@ -26,3 +26,5 @@ gateway.env
 *.har
 *.pcap*
 __pycache__/
+work/
+frontend-patch/

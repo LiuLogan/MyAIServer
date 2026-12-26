@@ -1,62 +1,63 @@
 # 模块：shell（薄前端壳）
 
-- **状态**：active（T-002 离线测试通过 27 项，未与真实 Open WebUI 联调）
+- **状态**：active（2026-12-26：离线 116 项 + Playwright e2e 39/39；真机认证/隔离/模型目录/额度/状态自检已验；发送/流式真机受 Open WebUI 访问控制阻塞）
 - **Owner**：设计/评审由负责人或主控 Agent；实现可由任一接手 Agent 维护
-- **最近更新**：2026-12-25 / T-002 离线实现与独立审查加固（R-001～R-006）
+- **最近更新**：2026-12-26 / OWU-001～014 全量实现（T-003～T-008）
 
 ## 职责与非目标
 
-- **负责**：用户名 + 简单密码注册/登录；每设备一次、永不过期的会话 Cookie；把每个用户名映射为一个独立 Open WebUI 用户（`role=user`）；读取当前用户的 Open WebUI 会话列表与只读会话详情；提供移动端友好的极简静态页面。
-- **不负责**：修改 Open WebUI 源码/数据库；发送消息与流式回复；模型选择与思考强度；思考折叠、文件卡片、额度条、Codex 页面、云/本地切换；公网暴露与 MFA（属 `remote-gateway`）。
+- **负责**：用户名 + 简单密码注册/登录；每设备一次、永不过期的会话 Cookie；每个用户名映射独立 Open WebUI 用户（`role=user`）；会话列表/详情/流式聊天/文件/模型与思考强度/额度横条/独立 Codex 页面/状态红绿灯；凭据保险箱独立模块；依赖自检与脱敏日志。
+- **不负责**：修改 Open WebUI 源码/数据库结构/镜像；公网暴露与 MFA（属 `remote-gateway`）；直连 Open Terminal（仅经 WebUI 机器抽象；终端仅 compose 私网）；自动修改第三方授权。
 
 ## 文件与入口
 
-- 入口：`python -m owu_shell`（读取 `owu_shell/config.py` 的环境变量）
-- 核心文件：`shell/owu_shell/app.py`（aiohttp 路由与 cookie）、`store.py`（SQLite 用户/会话与 PBKDF2）、`upstream.py`（Open WebUI 客户端、上游密码派生、会话详情规范化）、`config.py`
-- 静态页：`shell/static/index.html`、`app.js`、`style.css`
-- 测试：`shell/tests/fake_openwebui.py`（假上游）、`test_auth_and_chats.py`、`test_chat_detail.py`
-- 依赖：`shell/requirements.txt`（`aiohttp==3.14.5`）
+- 入口：`python -m owu_shell`（`owu_shell/config.py` 读环境变量）
+- 核心：`app.py`（aiohttp 路由与 cookie）、`upstream.py`（Open WebUI 客户端与归一化）、`store.py`（SQLite 用户/会话/机主判定）、`config.py`
+- 新模块：`quota.py`（只读 Codex 额度）、`codex.py`（Codex 目标探测与会话）、`diagnostics.py` + `logutil.py` + `status_adapter.py`（18 项自检/脱敏日志/状态适配）、`vault.py`（凭据保险箱）、`redact.py`（统一脱敏）
+- 静态页：`shell/static/index.html`、`app.js`、`style.css`（单页 hash：`#chat=`、`#codex`、`#status`、`#settings`）
+- 测试：`shell/tests/`（fake_openwebui、既有认证/详情、models/messages/files/quota/codex/status/vault/diagnostics/static-ui、e2e/）
+- 脚本：`scripts/doctor.py`（+ps1）、`scripts/owu-vault.py`
+- 依赖：`shell/requirements.txt`（`aiohttp==3.14.5`）；vault 纯标准库
 
-## 对外接口（契约）
+## 对外接口（契约，详见 `work/api-contract.md` v0.1 草案）
 
-- `GET /`：登录/注册 + 会话列表页 + 只读会话视图（CSP 限制；无客户化问候语）
-- `GET /assets/{app.js|style.css}`：静态资源
-- `POST /api/register`：JSON `{username, password}`；用户名 `^[\w.-]{2,32}$`（Unicode）、密码 4–128 位；成功返回 `201 {"username": ...}` 并设置会话 Cookie；重复用户名 409，上游不可用/本地保存失败/会话创建失败 502（本地已保存但建会话失败时提示直接用密码登录，不伪装成 201）
-- `POST /api/login`：JSON `{username, password}`；成功 `200 {"username": ...}` 并设 Cookie；失败 401；畸形或非对象 JSON 400
-- `POST /api/logout`：删除服务端会话并清除 Cookie；返回 `200 {"ok": true}`
-- `GET /api/me`：已登录返回 `200 {"username": ...}` 并续期 Cookie；未登录 401
-- `GET /api/chats`：已登录返回 `200 {"chats": [...]}`（上游会话列表）；未登录 401；上游不可用或上游用户登录失效 502
-- `GET /api/chats/{chat_id}`：已登录返回 `200 {"chat": {"id", "title", "messages": [{"id","role","content"}]}}`；未登录 401；不存在/不属于当前用户/非法 id/归属字段缺失统一 404；上游不可用或上游用户登录失效 502。始终用当前用户上游 token，不用管理员 token；归属只认顶层或 `chat` 内 `user_id`，缺失或不符 fail-closed。有 `history.currentId` 分支时按当前分支恢复顺序，仅当所有链外消息都能沿父链回到当前链才信任该链；断链/环/缺父/无 id 回退上游顺序，避免静默丢消息。
-- 前端会话定位：`#chat=<chat_id>`；刷新后仍打开同一会话；切换或返回时用 `AbortController` + 请求序号忽略旧响应。
-- 会话 Cookie：名 `owu_shell_session`；`HttpOnly`、`SameSite=Lax`、`Path=/`、`Max-Age=10 年`，每次已登录请求续期；服务端 `sessions` 表无过期时间，退出才失效。
-- 配置项（不写值）：`OWU_SHELL_UPSTREAM`、`OWU_SHELL_LISTEN_HOST`、`OWU_SHELL_LISTEN_PORT`、`OWU_SHELL_DATA_DIR`、`OWU_SHELL_ADMIN_EMAIL`、`OWU_SHELL_ADMIN_PASSWORD_FILE`、`OWU_SHELL_ADMIN_PASSWORD`、`OWU_SHELL_COOKIE_SECURE`、`OWU_SHELL_UPSTREAM_TIMEOUT`。默认值见 `shell/owu_shell/config.py`。
+- 既有：`GET /`、`GET /assets/{app.js|style.css}`、`POST /api/register|login|logout`、`GET /api/me`、`GET /api/chats`、`GET /api/chats/{chat_id}`
+- 模型：`GET /api/models`（服务端管理员只读拉取目录 + `/siwc/admin/models` 合并档位；`display_name` 去 `ChatGPT/` 前缀）
+- 聊天：`POST /api/chats`、`POST /api/chats/{id}/messages`（SSE：start/content/reasoning/tool/file/done/error；增量 + 快照约定）、`POST /api/chats/{id}/messages/{message_id}`（编辑）、`DELETE /api/chats/{id}/messages/{message_id}`（删除）、`POST /api/chats/{id}/stop`、`GET /api/chats/{id}/status`
+- 文件：`POST /api/files`（multipart）、`GET /api/files/{file_id}`（归属下载）
+- 额度：`GET /api/quota`（仅机主；只读 `~/.codex/auth.json`，不刷新不改写不返回 token；失败 `ok:false`，前端 `--`）
+- Codex：`GET /api/codex/targets`、`GET/POST /api/codex/sessions`、`GET /api/codex/sessions/{id}`、`POST /api/codex/sessions/{id}/messages|stop`（target 创建时固定；不可用 409/503 不回退）
+- 状态：`GET /api/status`、`POST /api/status/check`、`GET /api/status/report`、`GET /api/status/logs/{component}`（18 项；脱敏）
+- 归属 fail-closed：所有按 id 取对象的路由非本人/不存在一律 404；`attachment_ids` 校验归属；Codex session 绑定 shell user_id。
+- 配置：`OWU_SHELL_UPSTREAM`、`OWU_SHELL_LISTEN_HOST/PORT`、`OWU_SHELL_DATA_DIR`、`OWU_SHELL_ADMIN_EMAIL`、`OWU_SHELL_ADMIN_PASSWORD_FILE`/`_PASSWORD`、`OWU_SHELL_UPSTREAM_TIMEOUT`、`OWU_SHELL_COOKIE_SECURE`、`OWU_SHELL_OWNER_USERNAME`、`OWU_SHELL_CODEX_AUTH_PATH`、`OWU_SHELL_QUOTA_URL`。
 
 ## 内部结构
 
-- 浏览器 → aiohttp 路由 → `Store`（本地 SQLite）校验 shell 会话 → `UpstreamClient` 以管理员凭据仅做上游用户创建；列表与详情均按当前用户登录上游读取。
-- 新注册上游邮箱由 `secret.key` + 规范化用户名 HMAC 派生（`u-<hmac16>@owu.local`）；已有 `shell.db` 中的旧随机邮箱保持不变。上游密码由 `secret.key` + 邮箱 HMAC 派生，不存明文；上游 token 只存于服务端内存。
-- 注册时上游邮箱冲突仅对 409 或明确表示邮箱已存在的 400 尝试用派生密码登录恢复，且要求恢复出的角色为 `user`；其余 400/校验错误直接失败。`insert_user` 成功但 `create_session` 失败时返回 502 提示直接登录。
-- 详情归属校验：`_chat_owner` 读取顶层 `user_id`，缺失时读取 `chat.user_id`；二者皆缺失或不等于当前上游用户 id 一律 404。
-- 依赖：`aiohttp`、标准库 `sqlite3`/`hashlib`；被依赖：无。
+- 浏览器 → aiohttp → `Store` 校验会话 → `UpstreamClient`：业务读写（chats/messages/files/completion）用当前用户映射 token；模型目录/机器登记/档位等只读元数据用服务端 admin 凭据（仅在内存，不下发）。
+- 聊天正文只存 Open WebUI；薄壳 SQLite 仅存登录态；不存上游 token / Codex 凭据。
+- 统一脱敏（`redact.py`/`logutil.py`）：key/token/secret/password/authorization/cookie/api_key/bearer/access_token/refresh_token 等；不记录 Authorization/Cookie 头。
+- 状态适配 `status_adapter.py`：动态加载 `diagnostics.collect_status/export_report/get_component_logs`，异常降级不 500；5s 缓存、总时限 10s。
 
 ## 约束与安全边界
 
-- 不修改 `compose.yaml`、Open WebUI 数据卷或其数据库；只走 Open WebUI HTTP API。
-- 默认只监听 `127.0.0.1:18081`；公网访问须经 `remote/` 网关或前置认证。
-- `secret.key`、`shell.db`、管理员密码、上游 token 不得提交或输出；日志不打印凭据。
-- 用户名比较经 `normalize_username` 规范化；同一用户名跨设备复用同一 Open WebUI 用户，不同用户名互相隔离。
-- 注册锁只覆盖单进程；多进程/多实例部署前需重新评估并发注册。上游建用户与本地 SQLite 写入仍非分布式事务，通过确定性邮箱 + 冲突时登录恢复来避免同名重试产生重复上游用户。**已知风险**：若手工删除本地 `users` 行而上游用户仍在，同名新注册会沿确定性邮箱恢复并继承旧上游会话；删本地库前须同时处理上游用户。
-- 环境差异：`requirements.txt` 锁定 `aiohttp==3.14.5`，云主机系统 Python 实测为 3.11.13；未改锁定文件，本地真机跑测试前需确认 venv 版本。
+- 不修改 `compose.yaml`、Open WebUI 数据卷/数据库结构；只走 Open WebUI HTTP API。
+- 默认仅 `127.0.0.1:18081`；公网入口须经 `remote/` 网关或前置认证。
+- `secret.key`、`shell.db`、`vault.enc`、管理员密码、上游 token、Codex auth 不得提交或输出。
+- 同用户名跨设备共享同一上游用户；不同用户名隔离；普通用户名不可执行管理操作。
+- 注册锁仅单进程；上游建用户与本地写库非分布式事务（确定性邮箱 + 冲突恢复缓解）。删本地库前须同时处理上游用户。
+- 已知风险：删本地库须同步处理上游用户；多进程部署前需重估注册锁；quota usage 为非公开接口，字段变化/失效时降级 `--`。
 
 ## 测试与验证
 
-- 命令（云主机，无真实上游）：在 `shell/` 下 `python3 -B -m unittest discover -s tests -v`
-- 当前基线：2026-12-25，**27 项通过**（Python 3.12.11，aiohttp 3.11.13；离线 mock；登录/隔离 11 项 + 详情/规范化 16 项）。覆盖注册/登录/永久 Cookie/双设备共享/并发同名/本地失败重试/会话创建失败提示/上游登录失败不回退管理员/畸形 JSON/只读会话详情/当前分支排序/归属 fail-closed/跨用户 404/断链成环回退/畸形载荷容错/上游 502/静态页。另 `node --check shell/static/app.js` 通过；独立对抗脚本 69/69、补充探针 14/14 PASS。
-- 仅真实环境可验：真实 Open WebUI 0.14.3 的 `/api/v1/auths/signin`、`/api/v1/auths/add`、`/api/v1/chats/list`、`/api/v1/chats/{id}` 响应结构与权限行为；真实浏览器 Cookie、Hash 刷新和快速切换竞态；WSL 内部署与网关接入。清单见 `docs/collab/T-002-REAL-INTEGRATION.md`。
+- 离线：`cd shell; ..\.local\shell-venv\Scripts\python.exe -m unittest discover -s tests -v` → **116 项通过**（2026-12-26，Python 3.13.16，aiohttp 3.14.5；含 fake 上游、故障注入 mock）。
+- 前端：`node --check shell/static/app.js`；`node shell/tests/e2e/run.mjs` → 39/39 PASS（Playwright headless + mock server，本机 Chrome）。
+- 真机（生产 Open WebUI 0.14.3 + 薄壳临时 data/端口）：认证/隔离/401/403/404、模型目录 9 条含档位、额度机主 200/非机主 403、Codex targets、状态 18 项通过；证据 `work/probe-real/`。
+- 真机 blocked：completion 被 Open WebUI 模型访问控制拒绝（普通用户 token → 400/403 `Model not found`）；流后保存/停止/附件/编辑删除真机回环待定案；终端仅私网 → Codex 会话 503；云电脑未部署 → disabled。
+- 仅真实环境可验：`work/api-contract.md` 标 ⚠️ 的 SSE 分片/保存/停止/附件回环；真机浏览器 Cookie/Hash 竞态；WSL 部署与网关接入。
 
 ## 已知风险与未决问题
 
-- 真实 Open WebUI 联调尚未完成（本机 Open WebUI 关机后云主机不可达；需在本地服务可用时补验）。若 `chat.messages`/`chat.history` 实际结构与预期不符，按 D-006 留脱敏样例并暂停相关部分。
-- 真实 `auths/add` 冲突响应下能否用派生密码登录恢复已有上游用户，尚未在真实 Open WebUI 验证；若真实返回 400 但详情不含已存在语义，恢复不会触发，需真机后更新映射。
-- 上游对非法 chat id 返回 400/422 时当前归 502，待真机确认是否改归 404。
-- 发送消息/流式、文件卡片、思考折叠、额度条、Codex 页面见 `docs/collab/tasks/` 与后续 issue。
+- completion 访问控制路径待用户拍板（覆盖模型+访问授权 / `BYPASS_MODEL_ACCESS_CONTROL=true` 重建容器 / admin token 生成）。
+- OWU-001 原版补丁在 `frontend-patch/` 未跟踪未持久化（交付 blocked）。
+- OWU-013 登录合并方案待确认；重新生成未实现；OWU-010/011 会话执行 blocked；状态项 terminal_auth=warn、vault=disabled。
+- 发送/流式/停止的契约仍为 v0.1 草案，真机闭环后才冻结。

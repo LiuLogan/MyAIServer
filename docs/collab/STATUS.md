@@ -1,19 +1,31 @@
 # STATUS
 
-- 更新时间：2026-12-25（UTC+8）
-- 分支 / 代码基线：`main` / `a667365`（HEAD 文档提交；代码实现 `227ef13` T-002 离线实现、审查加固与协作文档；前一基线 `183e675` 含 D-006）
-- 运行/部署状态：本地 Windows WSL2 Docker 的 Open WebUI 0.14.3（`127.0.0.1:18080`）此前健康；薄壳 `shell/` 尚未接入生产入口、未在 WSL 部署；`remote/` 网关已安装但 `public_origin` 未配置（fail-closed）。
+- 更新时间：2026-12-26（UTC+8）
+- 分支 / 代码基线：`main`（本轮：薄壳全量 issue 实现 + 文档回填，提交见 `git log`）
+- 运行/部署状态：WSL2 Docker Open WebUI 0.14.3（`127.0.0.1:18080`）healthy、`owu_mobile-terminal-1` running；薄壳 `shell/` 本地 venv 测试通过，尚未接入生产入口（默认仅 `127.0.0.1:18081`）；`remote/` 网关 `public_origin` 未配置（fail-closed）。
 - 测试基线：
-  - `shell/`：云主机 `/home/user/MyAIServer/shell`，Python 3.12.11 + aiohttp 3.11.13，`python3 -B -m unittest discover -s tests -v` → **27 项通过**（2026-12-25，T-002 只读会话页 + #12 隔离/并发/重试 + 审查加固回归，离线 mock；登录/隔离 11 项 + 详情/规范化 16 项）。`node --check shell/static/app.js` 通过；独立对抗脚本 69/69、补充探针 14/14 PASS。
-  - 本地 Windows `.local\shell-venv`（Python 3.13.16，aiohttp 3.14.5）此前 T-001 基线 5 项通过；本轮未在本地重跑新增测试（真机联调前需补跑，预期 27 项）。
-  - 原有离线/回调测试：文档记录基线 `scripts/test_offline.py` 17 项、`scripts/test_callback.py` 8 项（见 `README.md`，本轮未重跑）。
-  - 云主机：已配置 GitHub SSH 并 clone 仓库到 `/home/user/MyAIServer`，系统 Python 可直接运行薄壳测试（aiohttp 3.11.13，与 `requirements.txt` 锁定的 3.14.5 不同，未改锁定文件）。
-- 当前任务：`T-002` 薄壳只读会话页（状态：`review`，离线实现、独立审查 R-001～R-006 修复与 27 项回归已完成，待真实 Open WebUI 联调与用户验收）
-- 阻塞：`shell/` 真实 Open WebUI 联调需等本地 Open WebUI 可达（本机关机期间云主机只能离线 mock）；真机清单见 [`T-002-REAL-INTEGRATION.md`](T-002-REAL-INTEGRATION.md)。
+  - `shell/`（Windows venv Python 3.13.16 + aiohttp 3.14.5）：`cd shell; ..\.local\shell-venv\Scripts\python.exe -m unittest discover -s tests` → **116 项通过**（2026-12-26；既有 27 + 新增 models/messages/files/quota/codex/status/vault/diagnostics/static-ui 等）。
+  - Playwright e2e（node v22 + playwright-core 1.66 + 本机 Chrome，mock 后端，无真人点击）：`node shell/tests/e2e/run.mjs` → **39/39 PASS**（2026-12-26）。
+  - `node --check shell/static/app.js` 通过。
+  - 原有离线/回调测试：`scripts/test_offline.py`（17 项）、`scripts/test_callback.py`（8 项）本轮未重跑。
+  - 真机（生产 Open WebUI + 薄壳临时 data/端口）：认证/会话隔离/401/403/404、模型目录 9 条含档位、额度机主 200/非机主 403、Codex targets、状态自检 18 项（overall=warn）通过；证据 `work/probe-real/`。
+  - 独立验收阶段 B（`work/acceptance.md`、`work/acceptance/b-*.log`）：离线全量 OK、e2e PASS、隔离薄壳 + 生产上游只读复核；发现并已修复两项缺陷——**D1** 跨用户会话详情上游返回 401 未归一化（曾落 502，已改 `upstream.py:get_chat` 401/403/404 统一 404 不重试，`test_chat_detail` 新增用例）；**D2** Codex 在线口径不一致（`diagnostics.py:probe_codex_targets` 改为与 `codex.py` 同一 terminal `/health` 实测口径，容器 Up 仅前置条件，`test_diagnostics` 28 项）；`codex_cli` 抖动加单次重试与失败分类（O1 缓解，多探针并发 `docker compose exec` 瞬时失败仍可能）。修复后全量 116 项 OK。
+- 当前任务：
+  - T-002 薄壳只读会话页：真机认证/隔离已闭环（review/done 由用户确认）
+  - T-003 发送持久化 / T-004 流式停止重连：离线实现与契约 v0.1 完成，真机 **blocked**（Open WebUI 模型访问控制，见下）
+  - T-005 薄壳聊天/模型/思考/文件/额度（OWU-002/003/004/005/006/007/008/009）：离线+e2e 完成
+  - T-006 Codex 页面（OWU-010/011）：页面+targets 完成；会话执行 blocked
+  - T-007 凭据保险箱（OWU-013）：vault 模块+CLI+28 测试+设计文档完成；登录合并待用户确认
+  - T-008 诊断与红绿灯（OWU-014）：18 项自检+doctor+状态 API+前端面板完成
+- 阻塞：
+  1. **completion 访问控制**：Open WebUI 0.14.3 对未登记的连接器基础模型仅 admin 可用（`check_model_access` → `Model not found`）；映射普通用户 token 调 `/api/chat/completions` 被上游 400/403 拒绝（薄壳已快速 fail-closed）。需用户在三条路径拍板（覆盖模型+访问授权 / `BYPASS_MODEL_ACCESS_CONTROL=true` 需重建容器 / admin token 生成），详见 `docs/ISSUES.md` 末节与 `work/api-contract.md` §3.2。
+  2. Open Terminal API 仅在 compose 私网（宿主机 `127.0.0.1:8000` 不通）→ OWU-010/011 会话执行 blocked；云电脑节点未部署 → 云端目标 `disabled`（不误报红、不回退）。
+  3. OWU-001 原版补丁在 `frontend-patch/` 未跟踪、未提交、仅 `docker cp` 注入运行容器 → 运行态回归 19/19 PASS，但交付 blocked；报告 `C:\Users\lxl\Doubao\chats\2026-12-25\new-chat-67\openwebui-route-fix-report.md`。
+  4. OWU-013 登录合并 A/B 方案待用户确认；本轮只落独立 vault 模块，未替换现有登录（方案确认前不改）。
 - 下一步：
-  1. 等本地 Open WebUI 可用后按 `T-002-REAL-INTEGRATION.md` 补验注册、登录、`/api/chats`、`/api/chats/{id}` 真实响应与浏览器行为；
-  2. 真机通过后再将 T-003（发送与持久化）、T-004（流式、停止与重连）任务卡草案提交用户确认并转 `doing`；
-  3. 再按 issue 排序推进 `OWU-002/006/007/010/011` 等（其中 #10/#11 需先解决终端隔离；#8 机主额度不得默认向所有用户展示）。
-- 已知风险：真实 Open WebUI API 响应结构未实测；注册的“上游建用户 + 本地写库”仍非原子（已用确定性邮箱 + 重试恢复降低同名孤儿风险）；若手工删本地 `users` 行而上游用户仍在，同名重注册会恢复旧上游用户；注册锁仅单进程有效；上游 400/422 非法 id 暂归 502 待真机确认；`shell/` 未接入 remote 网关。
-
-> 注：本文件记录已验证的代码基线与状态；新增文档提交不改变该代码基线，HEAD 以 `git log --oneline -1` 为准。
+  1. 用户拍板 completion 访问控制路径 → 契约 frozen v1 + 真机回环 T-003/T-004（流式/保存/停止/附件/编辑删除）；
+  2. OWU-001 补丁入库并走持久化部署（compose 挂载或镜像内构建），重建后重跑回归；
+  3. OWU-013 选定单一入口方案后接入登录；
+  4. 终端/云电脑节点可达后接 Codex 会话执行；
+  5. 将薄壳接入生产入口（127.0.0.1:18081 或 remote 网关）。
+- 已知风险：真实流式/持久化字段未端到端真机复核；消息编辑/删除真机回环未测；重新生成暂缓；状态项真机部分为 warn/disabled（terminal_auth/vault）；`requirements.txt` 仍锁 `aiohttp==3.14.5`；`work/` 已加入 `.gitignore`（过程产物不入库）。

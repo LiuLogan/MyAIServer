@@ -138,6 +138,32 @@ class ChatDetailTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 404)
         self.assertEqual(self.fake.detail_calls, [])
 
+    async def test_detail_upstream_401_normalizes_to_404_without_retry(self) -> None:
+        alice_session = await self._session()
+        self.assertEqual((await self._register(alice_session, "alice", "alice-pw")).status, 201)
+        alice = self.fake.user_by_name("alice")
+        chat_id = self.fake.seed_chat(
+            alice["id"],
+            "alice-secret",
+            "chat-401",
+            messages=[{"id": "m1", "role": "user", "content": "只有 Alice 能看"}],
+        )
+
+        bob_session = await self._session()
+        self.assertEqual((await self._register(bob_session, "bob", "bob-pw")).status, 201)
+        bob = self.fake.user_by_name("bob")
+        # Real Open WebUI 0.14.3 answers 401 for a non-owner detail read.
+        self.fake.detail_unauthorized = True
+
+        response = await bob_session.get(f"{self.base}/api/chats/{chat_id}")
+        self.assertEqual(response.status, 404)
+        payload = await response.json()
+        self.assertNotIn("只有 Alice 能看", str(payload))
+        # The 401 must not trigger a token refresh + retry: one detail hit only.
+        self.assertEqual(self.fake.detail_hits, 1)
+        self.assertEqual(self.fake.detail_calls, [bob["id"]])
+        self.assertNotIn("admin-1", self.fake.detail_calls)
+
     async def test_upstream_failure_is_reported_as_502(self) -> None:
         session = await self._session()
         self.assertEqual((await self._register(session, "alice", "alice-pw")).status, 201)

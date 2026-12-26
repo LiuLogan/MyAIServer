@@ -10,21 +10,24 @@
 
 | ID | 类型 | 标题 | 优先级 | 状态 |
 |---|---|---|---|---|
-| OWU-001 | Bug | 侧边栏点击历史对话后主区域仍停留首页 | P0 | Open（待核验修复） |
-| OWU-002 | Feature | 模型选择器缺少思考强度档位 | P1 | Open |
-| OWU-003 | UX | 模型选择器及对话高级设置按钮过多 | P2 | Open |
-| OWU-004 | UX | 去掉问候语等面向客户的装饰入口 | P2 | Open（薄壳静态页已满足，待聊天视图真机验收） |
-| OWU-005 | UX | 去掉消息点赞/点踩按钮 | P2 | Open（薄壳静态页无点赞点踩，待聊天视图真机验收） |
-| OWU-006 | Feature | 思考过程需可折叠，并与正文分层 | P1 | Open |
-| OWU-007 | UX | 文件需以明显可下载的卡片呈现 | P1 | Open |
-| OWU-008 | Feature | 顶部展示 5 小时/7 天额度双横条及刷新/重置时间 | P1 | Open |
-| OWU-009 | UX | 精简用户设置与管理员设置入口 | P2 | Open |
-| OWU-010 | Feature | 缺少独立 Codex 页面 | P1 | Open |
-| OWU-011 | Feature | Codex 需支持选择云电脑或本地电脑 | P1 | Open |
-| OWU-012 | Feature | 前端支持用户名注册与多用户会话隔离 | P1 | Open（方案 A 已定） |
-| OWU-013 | Feature | 密码精简：单一入口密码与内部平台凭据加密托管 | P1 | Open |
+| OWU-001 | Bug | 侧边栏点击历史对话后主区域仍停留首页 | P0 | Open（运行态已缓解；交付 blocked：frontend-patch 未入库/未持久化；薄壳路由已通过） |
+| OWU-002 | Feature | 模型选择器缺少思考强度档位 | P1 | 已完成（离线+e2e+真机模型目录；发送真机受 completion 访问控制阻塞） |
+| OWU-003 | UX | 模型选择器及对话高级设置按钮过多 | P2 | 已完成（薄壳前端 e2e 39/39） |
+| OWU-004 | UX | 去掉问候语等面向客户的装饰入口 | P2 | 已完成（薄壳聊天视图 e2e；原版 Open WebUI 未改） |
+| OWU-005 | UX | 去掉消息点赞/点踩按钮 | P2 | 部分完成（无点赞点踩、复制可用；编辑/删除离线已测；重新生成暂缓） |
+| OWU-006 | Feature | 思考过程需可折叠，并与正文分层 | P1 | 已完成（离线+e2e；真机思考摘要字段待 completion 闭环复核） |
+| OWU-007 | UX | 文件需以明显可下载的卡片呈现 | P1 | 已完成（离线+e2e；真机附件回环待 completion 闭环） |
+| OWU-008 | Feature | 顶部展示 5 小时/7 天额度双横条及刷新/重置时间 | P1 | 已完成（真机机主 200/非机主 403 + 前端 e2e） |
+| OWU-009 | UX | 精简用户设置与管理员设置入口 | P2 | 已完成（薄壳界面精简 + e2e；原版 Open WebUI 未改） |
+| OWU-010 | Feature | 缺少独立 Codex 页面 | P1 | 部分完成（独立页面+真机 targets；会话执行 blocked：终端仅私网） |
+| OWU-011 | Feature | Codex 需支持选择云电脑或本地电脑 | P1 | 部分完成（目标探测+前端；云节点未部署 disabled；本地会话 blocked） |
+| OWU-012 | Feature | 前端支持用户名注册与多用户会话隔离 | P1 | 已完成（离线 27 项 + 真机隔离/401/403/404 验证） |
+| OWU-013 | Feature | 密码精简：单一入口密码与内部平台凭据加密托管 | P1 | 部分完成（vault 模块+CLI+28 测试+设计文档；登录合并方案待用户确认） |
+| OWU-014 | Feature | 第三方依赖状态自检、可操作报错与诊断日志（含红绿灯面板） | P1 | 已完成（18 项自检+doctor+状态 API 真机+前端红绿灯 e2e；部分项真机 warn/disabled） |
 
 优先级口径：P0 阻断核心使用；P1 核心体验或关键能力；P2 精简与降噪。
+
+> 2026-12-26 进展：全量离线 116 项 OK、前端 e2e 39/39 PASS、真机完成认证/隔离/模型目录/额度/状态自检；T-003/T-004 发送真机被 Open WebUI 模型访问控制阻塞（待用户拍板，详见文末「2026-12-26 实现与验收进展」）。
 
 ---
 
@@ -414,3 +417,41 @@
 - 只做本机/自托管诊断，不引入外部遥测或强制联网上报。
 - 不自动修改用户第三方账号授权、订阅或消费设置；令牌过期只提示并引导机主重新授权。
 - 具体日志路径、体检命令和界面形态在安装包/`OWU-013` 方案中统一设计，不在 T-002 只读会话任务中顺手实现。
+
+---
+
+## 2026-12-26 实现与验收进展
+
+- **代码基线**：`main`（本轮提交见 `git log`）；薄壳离线测试 `cd shell && ..\.local\shell-venv\Scripts\python.exe -m unittest discover -s tests` → **116 项 OK**（既有 27 项 + 新增 models/messages/files/quota/codex/status/vault/diagnostics/static-ui/e2e 支撑）；Playwright e2e `node shell/tests/e2e/run.mjs` → **39/39 PASS**（mock 后端，无真人点击）；`node --check shell/static/app.js` 通过。
+- **真机验证（生产 Open WebUI 0.14.3 `127.0.0.1:18080`，薄壳临时 data 目录/临时端口）**：注册/登录/会话隔离/401/403/404；模型目录 9 条（含真实思考档位，来自服务端管理员只读拉取 + `/siwc/admin/models` 合并）；额度机主 200、非机主 403；Codex targets 诚实状态（local configured=true/online=false/codex_logged_in=false，cloud configured=false）；状态自检 18 项（overall=warn）。证据：`work/probe-real/`、`work/scout.md`。
+- **关键阻塞（待用户拍板）**：Open WebUI 0.14.3 对未登记的连接器基础模型仅允许 admin 使用（`check_model_access` → `Model not found`；`get_filtered_models` 对普通角色隐藏），因此映射普通用户 token 调 `POST /api/chat/completions` 被上游 400/403 拒绝（薄壳已快速 fail-closed，0.05s 中文提示）。可选路径：
+  1. 在 Open WebUI 管理端为 9 个连接器模型建立同 id 覆盖模型（`base_model_id=null`）并授予普通用户/用户组 read 访问（`/api/v1/models/create` + `/api/v1/models/model/access/update`）；不改源码/库结构、不重启容器，但会新增/覆盖生产模型配置（可删行回滚）；
+  2. compose 为 webui 设 `BYPASS_MODEL_ACCESS_CONTROL=true`（需重建生产容器，本轮禁止）；
+  3. 薄壳 completion 改用服务端 admin token 生成、保存/读取仍用用户 token —— 触碰 T-003 草案「必须引入管理员 token 读写正文时停止」的停手条件，需明确授权。
+  在用户拍板前，T-003/T-004 的发送/流式/停止真机回环标 blocked；离线假上游 + 前端 mock e2e 已覆盖。不伪造可用能力。
+- **其它环境阻塞**：终端 API（`terminal:8000`）仅在 compose 私网、宿主机不可直连 → OWU-010/011 会话执行标 blocked（targets 探测/页面/不静默回退已实现）；云电脑节点未部署 → OWU-011 云端目标 disabled；本机 Codex 落在容器卷内未登录（宿主机 `~/.codex/auth.json` 有登录态，供 OWU-008）。
+- **OWU-001**：原版 Open WebUI 侧栏路由补丁在 `frontend-patch/`（未跟踪、未提交、仅 docker cp 注入运行容器）——运行态回归 19/19 PASS、t7 watchdog PASS，但交付 blocked（容器重建/升级会丢失）；薄壳自身 `#chat=` 路由由前端 e2e 覆盖并单独记录，不计入原版修复。报告：`C:\Users\lxl\Doubao\chats\2026-12-25\new-chat-67\openwebui-route-fix-report.md`。
+- **逐条对照**：
+
+| Issue | 本轮结果 | 主要证据 / 备注 |
+|---|---|---|
+| OWU-001 | 运行态 PASS；交付 **blocked** | 补丁未入库/未持久化；`work/acceptance/route-regression.log`、报告路径 |
+| OWU-002 | 实现完成；真机发送 blocked | `/api/models` 含档位；前端 e2e；真机目录 `work/probe-real/models.json` |
+| OWU-003 | 完成 | 模型选择器仅模型单选+思考强度；`shell/tests/test_static_ui.py`、e2e 39/39 |
+| OWU-004 | 完成（薄壳） | 无问候/欢迎卡/建议卡；原版 Open WebUI 未改 |
+| OWU-005 | 完成（薄壳，真机回环待 completion） | 无点赞/点踩、复制可用；消息编辑/删除已接通（`POST/DELETE /api/chats/{id}/messages/{message_id}` + 前端行内编辑/两步确认删除 + e2e）；重新生成暂缓（后端无路由，保留降级提示） |
+| OWU-006 | 完成（离线+e2e） | 折叠入口“思考了 Xs”、无 summary 不显示、分层；真机 reasoning 字段待 completion 闭环 |
+| OWU-007 | 完成（离线+e2e） | 文件卡片 + `/api/files` 上传/下载；真机附件回环待 completion 闭环 |
+| OWU-008 | 完成 | 只读 `C:\Users\lxl\.codex\auth.json`；机主 200/非机主 403；失败显示 `--` |
+| OWU-009 | 完成（薄壳） | 日常仅 对话/模型与思考强度/额度/精简设置；无更新提示/新功能弹窗 |
+| OWU-010 | 部分完成 | 独立 Codex 页 + 目标/目录/任务/状态/停止 UI；真机会话执行 blocked（终端仅私网） |
+| OWU-011 | 部分完成 | targets 探测 + 云/本地切换 + 不静默回退；云节点未部署 disabled；本地会话 blocked |
+| OWU-012 | 完成 | 离线 28 项 + 真机隔离/401/403/404（`work/probe-real/`）；独立验收发现 D1「跨用户详情上游 401 落 502」已修（`get_chat` 401/403/404 统一 404 不重试，新增用例） |
+| OWU-013 | 部分完成；**待用户确认** | `vault.py` + `scripts/owu-vault.py` + 28 测试 + `work/vault-design.md`；登录合并 A/B 方案待拍板，未替换现有登录 |
+| OWU-014 | 完成（离线+真机接口+前端 e2e） | `diagnostics.py`/`logutil.py`/`scripts/doctor.py` + `/api/status*` 18 项接线；故障注入全 mock；报告/日志脱敏；独立验收发现 D2「Codex 在线口径不一致」已修（统一 terminal `/health` 实测，容器 Up 仅前置），`test_diagnostics` 28 项 |
+| T-002 | 真机闭环 | 认证/会话隔离/模型目录/额度/状态已验 |
+| T-003 / T-004 | 离线完成；真机 **blocked** | 发送/流式/停止/状态路由与契约 v0.1 已实现；待 completion 访问控制口径定案后做真机回环并 frozen v1 |
+
+- **验收文档**：`work/review-preplan.md`、`work/review-final.md`、`work/acceptance.md`、`work/api-contract.md`（v0.1 草案）、`work/vault-design.md`、`work/diagnostics-schema.md`。
+- **收束审查（`work/review-final.md`）**：结论 GO-WITH-MUST-FIX；两条提交阻断项已闭环——`.gitignore` 追加 `frontend-patch/`；前端编辑/删除按钮已接通后端路由（旧占位文案清除，e2e 新增 5 条）。可后续项（不阻断）：`client_msg_id` 幂等承诺/断连停止责任在契约中兑现或删去、quota 邮箱掩码、重新生成、snapshot 事件前端接入、清理上游预留未用方法。
+- **独立验收阶段 B（`work/acceptance.md`、`work/acceptance/b-*.log`、`b-real-*.json`）**：逐条 OWU-001～014 已给 pass/partial/blocked/fail 判定与证据；发现的两项实测缺陷 D1（跨用户详情 502）与 D2（Codex 在线口径不一致）已分别由后端、诊断模块修复并补用例（全量 116 项 OK）；其余 blocked 均为外部依赖（completion 访问控制、终端仅私网/云节点未部署、OWU-001 补丁入库持久化、vault 登录合并方案），未伪造可用。观察项 O1：`codex_cli` 在多探针并发 `docker compose exec` 下可能瞬时失败，已加单次重试与失败分类缓解。

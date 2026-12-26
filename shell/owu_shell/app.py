@@ -12,13 +12,16 @@ Routes:
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import sqlite3
 import uuid
 from pathlib import Path
+from typing import Any
 
 from aiohttp import web
 
+from . import codex, quota, status_adapter
 from .config import Config
 from .store import (
     Store,
@@ -52,6 +55,20 @@ STORE_KEY = web.AppKey("store", Store)
 SECRET_KEY = web.AppKey("secret", bytes)
 REGISTER_LOCK_KEY = web.AppKey("register_lock", asyncio.Lock)
 UPSTREAM_KEY = web.AppKey("upstream", UpstreamClient)
+ACTIVE_KEY = web.AppKey("active", dict)
+
+
+class ActiveGen:
+    """In-memory record of an in-flight generation for one chat."""
+
+    def __init__(self, user_id: str, chat_id: str):
+        self.user_id = user_id
+        self.chat_id = chat_id
+        self.cancel_event = asyncio.Event()
+        self.upstream_response: Any = None
+        self.done = False
+        self.content = ""
+        self.reasoning = ""
 
 
 @web.middleware
@@ -258,6 +275,562 @@ async def chat_detail(request: web.Request) -> web.Response:
     return response
 
 
+async def models(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    upstream = request.app[UPSTREAM_KEY]
+    try:
+        base = await upstream.list_models_admin()
+        efforts = await upstream.admin_model_efforts()
+    except UpstreamError:
+        return _error(502, "Open WebUI 暂不可用，读取模型失败")
+
+    model_list: list[dict[str, Any]] = []
+    for entry in base:
+        mid = entry.get("id")
+        if not isinstance(mid, str):
+            continue
+        name = entry.get("name") or mid
+        levels = efforts.get(mid)
+        if not isinstance(levels, list):
+            levels = []
+        model_list.append(
+            {
+                "id": mid,
+                "name": name,
+                "display_name": re.sub(r"^ChatGPT/", "", str(name)),
+                "reasoning_levels": levels,
+                "default_reasoning_level": levels[0] if levels else "medium",
+                "selected": False,
+            }
+        )
+    default_model = model_list[0]["id"] if model_list else None
+    response = _json({"default_model": default_model, "models": model_list})
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def create_chat(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    data, bad = await _read_json(request)
+    if bad is not None:
+        return bad
+    model = data.get("model") if isinstance(data.get("model"), str) else None
+    upstream = request.app[UPSTREAM_KEY]
+    try:
+        res = await upstream.create_chat(user=user, secret=request.app[SECRET_KEY], model=model)
+    except UpstreamError:
+        return _error(502, "Open WebUI 暂不可用，新建会话失败")
+    chat_obj = res.get("chat") if isinstance(res.get("chat"), dict) else res
+    chat_id = chat_obj.get("id") or res.get("id")
+    title = chat_obj.get("title") or res.get("title") or ""
+    response = _json({"chat": {"id": chat_id, "title": title}}, status=201)
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def _require_chat_owner(
+    request: web.Request, user: dict, chat_id: str
+) -> tuple[dict | None, web.Response | None]:
+    upstream = request.app[UPSTREAM_KEY]
+    try:
+        payload = await upstream.get_chat(user=user, secret=request.app[SECRET_KEY], chat_id=chat_id)
+    except UpstreamError as exc:
+        if exc.status == 404:
+            return None, _error(404, "对话不存在或无权访问")
+        return None, _error(502, "Open WebUI 暂不可用，读取会话失败")
+    return payload, None
+
+
+async def send_messages(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    data, bad = await _read_json(request)
+    if bad is not None:
+        return bad
+    content = data.get("content")
+    if not isinstance(content, str) or not content.strip():
+        return _error(400, "消息内容不能为空")
+    model = data.get("model") if isinstance(data.get("model"), str) else None
+    level = data.get("reasoning_level") if isinstance(data.get("reasoning_level"), str) else None
+    attachment_ids = data.get("attachment_ids") or []
+    if not isinstance(attachment_ids, list) or not all(isinstance(x, str) for x in attachment_ids):
+        return _error(400, "附件参数非法")
+
+    chat_id = request.match_info["chat_id"]
+    if not CHAT_ID_RE.fullmatch(chat_id):
+        return _error(404, "对话不存在或无权访问")
+
+    upstream = request.app[UPSTREAM_KEY]
+    secret = request.app[SECRET_KEY]
+    active = request.app[ACTIVE_KEY]
+
+    payload, err = await _require_chat_owner(request, user, chat_id)
+    if err is not None:
+        return err
+
+    for fid in attachment_ids:
+        meta = await upstream.get_file_meta(user=user, secret=secret, file_id=fid)
+        if meta is None:
+            return _error(404, "附件不存在或无权访问")
+
+    if chat_id in active:
+        return _error(409, "会话正在生成中，请稍候")
+
+    chat = normalize_chat(payload)
+    history = [
+        {"role": msg["role"], "content": msg["content"]}
+        for msg in chat["messages"]
+        if msg.get("content")
+    ]
+    user_msg: dict[str, Any] = {"role": "user", "content": content}
+    if attachment_ids:
+        user_msg["files"] = attachment_ids
+
+    payload_body: dict[str, Any] = {
+        "messages": history + [user_msg],
+        "stream": True,
+        "chat_id": chat_id,
+        "metadata": {"chat_id": chat_id},
+    }
+    if model:
+        payload_body["model"] = model
+    if level:
+        payload_body["reasoning_effort"] = level
+        payload_body["reasoning"] = {"effort": level, "summary": "auto"}
+
+    try:
+        resp = await upstream.completion_stream(user=user, secret=secret, payload=payload_body)
+    except UpstreamError:
+        return _error(502, "Open WebUI 暂不可用，发送失败")
+    if resp.status != 200:
+        await resp.read()
+        if resp.status == 400:
+            return _error(400, "模型或参数不被支持")
+        return _error(502, "Open WebUI 暂不可用，发送失败")
+
+    gen = ActiveGen(user["id"], chat_id)
+    gen.upstream_response = resp
+    active[chat_id] = gen
+
+    response = web.StreamResponse(
+        status=200,
+        headers={
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-store",
+            "X-Accel-Buffering": "no",
+        },
+    )
+    await response.prepare(request)
+
+    async def emit(event: dict[str, Any]) -> None:
+        await response.write(f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode("utf-8"))
+
+    user_msg_id = uuid.uuid4().hex
+    assistant_msg_id = uuid.uuid4().hex
+    await emit(
+        {
+            "type": "start",
+            "chat_id": chat_id,
+            "user_message_id": user_msg_id,
+            "assistant_message_id": assistant_msg_id,
+        }
+    )
+
+    try:
+        buffer = ""
+        async for chunk in resp.content.iter_any():
+            if gen.cancel_event.is_set():
+                break
+            buffer += chunk.decode("utf-8", errors="ignore")
+            while "\n\n" in buffer:
+                block, buffer = buffer.split("\n\n", 1)
+                for line in block.split("\n"):
+                    line = line.strip()
+                    if not line or line.startswith(":"):
+                        continue
+                    if not line.startswith("data: "):
+                        continue
+                    raw = line[6:]
+                    if raw == "[DONE]":
+                        continue
+                    try:
+                        frame = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                    choices = frame.get("choices") or [{}]
+                    delta = (choices[0].get("delta") or {}) if choices else {}
+                    content_delta = delta.get("content")
+                    if isinstance(content_delta, str) and content_delta:
+                        gen.content += content_delta
+                        await emit({"type": "content", "delta": content_delta})
+                    reasoning_delta = delta.get("reasoning_content") or delta.get("reasoning")
+                    if isinstance(reasoning_delta, str) and reasoning_delta:
+                        gen.reasoning += reasoning_delta
+                        await emit({"type": "reasoning", "delta": reasoning_delta})
+                    tool_calls = delta.get("tool_calls")
+                    if isinstance(tool_calls, list):
+                        for call in tool_calls:
+                            function = call.get("function") or {}
+                            await emit(
+                                {
+                                    "type": "tool",
+                                    "name": function.get("name") or "tool",
+                                    "status": "running",
+                                    "summary": call.get("arguments") or "",
+                                }
+                            )
+        try:
+            fresh = await upstream.get_chat(user=user, secret=secret, chat_id=chat_id)
+            fresh_chat = normalize_chat(fresh)
+            last = fresh_chat["messages"][-1] if fresh_chat["messages"] else None
+            if last:
+                await emit({"type": "snapshot", "message": last})
+        except UpstreamError:
+            pass
+        await emit({"type": "done", "message_id": assistant_msg_id})
+    except (asyncio.CancelledError, ConnectionError, OSError):
+        await emit({"type": "error", "message": "连接中断，未收到完整回复", "code": "stream_interrupted"})
+    finally:
+        active.pop(chat_id, None)
+        gen.done = True
+    return response
+
+
+async def stop_chat(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    chat_id = request.match_info["chat_id"]
+    if not CHAT_ID_RE.fullmatch(chat_id):
+        return _error(404, "对话不存在或无权访问")
+    upstream = request.app[UPSTREAM_KEY]
+    secret = request.app[SECRET_KEY]
+    _, err = await _require_chat_owner(request, user, chat_id)
+    if err is not None:
+        return err
+
+    active = request.app[ACTIVE_KEY]
+    gen = active.get(chat_id)
+    runs: list[str] = []
+    try:
+        runs = await upstream.list_runs(user=user, secret=secret, chat_id=chat_id)
+    except UpstreamError:
+        runs = []
+    for run_id in runs:
+        try:
+            await upstream.cancel_run(run_id)
+        except UpstreamError:
+            pass
+    if gen is not None:
+        gen.cancel_event.set()
+        if gen.upstream_response is not None:
+            gen.upstream_response.close()
+        active.pop(chat_id, None)
+    response = _json({"ok": True, "stopped": gen is not None or bool(runs)})
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def chat_status(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    chat_id = request.match_info["chat_id"]
+    if not CHAT_ID_RE.fullmatch(chat_id):
+        return _error(404, "对话不存在或无权访问")
+    upstream = request.app[UPSTREAM_KEY]
+    secret = request.app[SECRET_KEY]
+    payload, err = await _require_chat_owner(request, user, chat_id)
+    if err is not None:
+        return err
+    try:
+        runs = await upstream.list_runs(user=user, secret=secret, chat_id=chat_id)
+    except UpstreamError as exc:
+        if exc.status == 404:
+            return _error(404, "对话不存在或无权访问")
+        return _error(502, "Open WebUI 暂不可用，读取状态失败")
+    active = request.app[ACTIVE_KEY]
+    gen = active.get(chat_id)
+    state = "generating" if (runs or gen is not None) else "idle"
+    chat = normalize_chat(payload)
+    messages = chat["messages"]
+    message_id = messages[-1]["id"] if messages else None
+    response = _json(
+        {"state": state, "saved": bool(messages), "message_id": message_id}
+    )
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def edit_message(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    chat_id = request.match_info["chat_id"]
+    message_id = request.match_info["message_id"]
+    if not CHAT_ID_RE.fullmatch(chat_id) or not CHAT_ID_RE.fullmatch(message_id):
+        return _error(404, "消息不存在或无权访问")
+    data, bad = await _read_json(request)
+    if bad is not None:
+        return bad
+    content = data.get("content")
+    if not isinstance(content, str) or not content.strip():
+        return _error(400, "消息内容不能为空")
+    _, err = await _require_chat_owner(request, user, chat_id)
+    if err is not None:
+        return err
+    upstream = request.app[UPSTREAM_KEY]
+    ok = await upstream.update_message(
+        user=user, secret=request.app[SECRET_KEY], chat_id=chat_id,
+        message_id=message_id, content=content,
+    )
+    if not ok:
+        return _error(502, "Open WebUI 暂不可用，保存失败")
+    response = _json({"ok": True})
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def delete_message(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    chat_id = request.match_info["chat_id"]
+    message_id = request.match_info["message_id"]
+    if not CHAT_ID_RE.fullmatch(chat_id) or not CHAT_ID_RE.fullmatch(message_id):
+        return _error(404, "消息不存在或无权访问")
+    _, err = await _require_chat_owner(request, user, chat_id)
+    if err is not None:
+        return err
+    upstream = request.app[UPSTREAM_KEY]
+    ok = await upstream.delete_message(
+        user=user, secret=request.app[SECRET_KEY], chat_id=chat_id, message_id=message_id,
+    )
+    if not ok:
+        return _error(502, "Open WebUI 暂不可用，删除失败")
+    response = _json({"ok": True})
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def upload_file(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    upstream = request.app[UPSTREAM_KEY]
+    try:
+        multipart = await request.multipart()
+    except Exception:
+        return _error(400, "上传格式错误")
+    field = await multipart.next()
+    if field is None or not field.filename:
+        return _error(400, "缺少文件")
+    data = await field.read()
+    mime = field.headers.get("Content-Type")
+    try:
+        res = await upstream.upload_file(
+            user=user,
+            secret=request.app[SECRET_KEY],
+            filename=field.filename,
+            mime=mime,
+            data=data,
+        )
+    except UpstreamError:
+        return _error(502, "Open WebUI 暂不可用，上传失败")
+    meta = res.get("meta") if isinstance(res.get("meta"), dict) else {}
+    file_entry = {
+        "id": res.get("id"),
+        "name": res.get("filename") or meta.get("name") or field.filename,
+        "size": meta.get("size"),
+        "mime": meta.get("content_type") or mime,
+        "download_url": f"/api/files/{res.get('id')}",
+        "source": "upload",
+    }
+    response = _json({"file": file_entry}, status=201)
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def download_file(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    file_id = request.match_info["file_id"]
+    upstream = request.app[UPSTREAM_KEY]
+    secret = request.app[SECRET_KEY]
+    meta = await upstream.get_file_meta(user=user, secret=secret, file_id=file_id)
+    if meta is None:
+        return _error(404, "文件不存在或无权访问")
+    try:
+        data, headers = await upstream.download_file(user=user, secret=secret, file_id=file_id)
+    except UpstreamError as exc:
+        if exc.status == 404:
+            return _error(404, "文件不存在或无权访问")
+        return _error(502, "Open WebUI 暂不可用，下载失败")
+    filename = meta.get("filename") or (meta.get("meta") or {}).get("name") or file_id
+    disposition = f"attachment; filename*=UTF-8''{filename}"
+    response = web.Response(
+        body=data,
+        content_type=headers.get("Content-Type", "application/octet-stream"),
+        headers={"Content-Disposition": disposition},
+    )
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def quota_route(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    cfg: Config = request.app[CONFIG_KEY]
+    store: Store = request.app[STORE_KEY]
+    owner = store.resolve_owner_username(cfg.owner_username)
+    if owner is None or user["username"] != owner:
+        return _error(403, "额度信息仅机主可见")
+    auth_path = cfg.codex_auth_path or Path.home() / ".codex" / "auth.json"
+    result = await quota.fetch_quota(auth_path, cfg.quota_url)
+    response = _json(result)
+    _set_session_cookie(response, token, cfg)
+    return response
+
+
+async def codex_targets(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    result = await codex.build_targets(request.app[UPSTREAM_KEY])
+    response = _json(result)
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def _selected_target(request: web.Request) -> dict[str, Any]:
+    result = await codex.build_targets(request.app[UPSTREAM_KEY])
+    target_id = request.query.get("target") or result["default_target"]
+    return next((t for t in result["targets"] if t["id"] == target_id), result["targets"][0])
+
+
+def _codex_error(exc: codex.CodexUnavailable) -> web.Response:
+    return _error(exc.status, exc.message)
+
+
+async def codex_sessions_list(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    try:
+        target = await _selected_target(request)
+        codex.require_available(target)
+    except codex.CodexUnavailable as exc:
+        return _codex_error(exc)
+    response = _json({"sessions": []})
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def codex_sessions_create(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    data, bad = await _read_json(request)
+    if bad is not None:
+        return bad
+    target_id = data.get("target")
+    result = await codex.build_targets(request.app[UPSTREAM_KEY])
+    target = next((t for t in result["targets"] if t["id"] == target_id), None)
+    try:
+        codex.require_available(target)
+    except codex.CodexUnavailable as exc:
+        return _codex_error(exc)
+    response = _json({"session": {"id": None, "title": "", "target": target_id, "workdir": "", "status": "blocked"}})
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def _codex_session_owner(request: web.Request, session_id: str) -> web.Response | None:
+    # Session records are bound to the shell user once the terminal is wired.
+    # The terminal is currently unreachable, so session reads fail closed.
+    return _error(503, codex.BLOCKED_MESSAGE)
+
+
+async def codex_session_detail(request: web.Request) -> web.Response:
+    resp = await _codex_session_owner(request, request.match_info["session_id"])
+    return resp
+
+
+async def codex_session_message(request: web.Request) -> web.Response:
+    resp = await _codex_session_owner(request, request.match_info["session_id"])
+    return resp
+
+
+async def codex_session_stop(request: web.Request) -> web.Response:
+    resp = await _codex_session_owner(request, request.match_info["session_id"])
+    return resp
+
+
+async def _status_payload(request: web.Request, force: bool = False) -> dict[str, Any]:
+    cfg: Config = request.app[CONFIG_KEY]
+    return await status_adapter.collect_status(cfg, force=force)
+
+
+async def status(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    payload = await _status_payload(request)
+    response = _json(payload)
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def status_check(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    payload = await _status_payload(request, force=True)
+    response = _json(payload)
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def status_report(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    payload = await _status_payload(request)
+    report = status_adapter.build_report(payload)
+    if not isinstance(report, str):
+        report = json.dumps(report, ensure_ascii=False, indent=2)
+    response = web.Response(
+        body=report.encode("utf-8"),
+        content_type="text/plain",
+        charset="utf-8",
+        headers={"Content-Disposition": 'attachment; filename="owu-status-report.txt"'},
+    )
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
+async def status_logs(request: web.Request) -> web.Response:
+    user, token = _session_user(request)
+    if not user:
+        return _error(401, "未登录")
+    component = request.match_info["component"]
+    try:
+        lines = int(request.query.get("lines", "200"))
+    except ValueError:
+        lines = 200
+    cfg: Config = request.app[CONFIG_KEY]
+    response = _json(status_adapter.component_logs(component, lines, data_dir=cfg.data_dir))
+    _set_session_cookie(response, token, request.app[CONFIG_KEY])
+    return response
+
+
 def create_app(cfg: Config) -> web.Application:
     app = web.Application(middlewares=[security_headers])
     app[CONFIG_KEY] = cfg
@@ -265,6 +838,7 @@ def create_app(cfg: Config) -> web.Application:
     app[SECRET_KEY] = load_or_create_secret(cfg.data_dir)
     app[REGISTER_LOCK_KEY] = asyncio.Lock()
     app[UPSTREAM_KEY] = None
+    app[ACTIVE_KEY] = {}
 
     async def _startup(app_: web.Application) -> None:
         app_[UPSTREAM_KEY] = UpstreamClient(
@@ -290,4 +864,24 @@ def create_app(cfg: Config) -> web.Application:
     app.router.add_get("/api/me", me)
     app.router.add_get("/api/chats", chats)
     app.router.add_get("/api/chats/{chat_id}", chat_detail)
+    app.router.add_get("/api/models", models)
+    app.router.add_post("/api/chats", create_chat)
+    app.router.add_post("/api/chats/{chat_id}/messages", send_messages)
+    app.router.add_post("/api/chats/{chat_id}/messages/{message_id}", edit_message)
+    app.router.add_delete("/api/chats/{chat_id}/messages/{message_id}", delete_message)
+    app.router.add_post("/api/chats/{chat_id}/stop", stop_chat)
+    app.router.add_get("/api/chats/{chat_id}/status", chat_status)
+    app.router.add_post("/api/files", upload_file)
+    app.router.add_get("/api/files/{file_id}", download_file)
+    app.router.add_get("/api/quota", quota_route)
+    app.router.add_get("/api/codex/targets", codex_targets)
+    app.router.add_get("/api/codex/sessions", codex_sessions_list)
+    app.router.add_post("/api/codex/sessions", codex_sessions_create)
+    app.router.add_get("/api/codex/sessions/{session_id}", codex_session_detail)
+    app.router.add_post("/api/codex/sessions/{session_id}/messages", codex_session_message)
+    app.router.add_post("/api/codex/sessions/{session_id}/stop", codex_session_stop)
+    app.router.add_get("/api/status", status)
+    app.router.add_post("/api/status/check", status_check)
+    app.router.add_get("/api/status/report", status_report)
+    app.router.add_get("/api/status/logs/{component}", status_logs)
     return app
