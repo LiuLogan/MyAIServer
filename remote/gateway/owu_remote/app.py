@@ -23,7 +23,7 @@ from aiohttp import (
 from webauthn.helpers import base64url_to_bytes
 from yarl import URL
 
-from . import device_gateway as dg, pages, webauthn_flow
+from . import device_gateway as dg, model_permissions, pages, webauthn_flow
 from .challenges import ChallengeStore
 from .config import Config
 from .policy import classify_path, safe_next
@@ -236,6 +236,7 @@ def create_app(
             web.post("/__owu_remote/manage/verify", manage_verify),
             web.post("/__owu_remote/manage/data", manage_data),
             web.post("/__owu_remote/manage/issue", manage_issue),
+            web.post("/__owu_remote/manage/models", manage_models),
             web.post("/__owu_remote/manage/logout", manage_logout),
             web.post("/__owu_remote/auth/options", auth_options),
             web.post("/__owu_remote/auth/verify", auth_verify),
@@ -848,10 +849,30 @@ def _manage_unauthorized(request: web.Request) -> web.Response:
     return resp
 
 
-def _manage_data_payload(store: Store) -> dict:
+def _model_catalog(cfg: Config) -> list[dict]:
+    return model_permissions.load_model_catalog(
+        getattr(cfg, "model_catalog_path", "")
+    )
+
+
+def _manage_data_payload(store: Store, cfg: Config | None = None) -> dict:
+    catalog = _model_catalog(cfg) if cfg is not None else model_permissions.default_catalog()
+    catalog_ids = model_permissions.catalog_ids(catalog)
+    restricted = store.list_user_model_permissions()
+    users = store.list_device_users()
+    permissions: dict[str, dict] = {}
+    for user in users:
+        name = user.get("username") or ""
+        key = store.device_username_key(name)
+        if key is not None and key in restricted:
+            permissions[name] = {"mode": "restricted", "models": list(restricted[key])}
+        else:
+            permissions[name] = {"mode": "all", "models": list(catalog_ids)}
     return {
         "history": store.list_device_invites(),
-        "users": store.list_device_users(),
+        "users": users,
+        "models": catalog,
+        "model_permissions": permissions,
     }
 
 
@@ -995,7 +1016,7 @@ async def manage_verify(request: web.Request) -> web.Response:
     try:
         store.update_usage(pinned["credential_id"], new_count)
         store.create_manage_session(token, pinned["id_prefix"], MANAGE_SESSION_TTL)
-        payload = _manage_data_payload(store)
+        payload = _manage_data_payload(store, cfg)
     except Exception:
         logger.warning("manage session creation failed")
         return json_response({"detail": "service unavailable"}, status=503)
@@ -1035,7 +1056,7 @@ async def manage_data(request: web.Request) -> web.Response:
     if session is None:
         return _manage_unauthorized(request)
     try:
-        payload = _manage_data_payload(store)
+        payload = _manage_data_payload(store, cfg)
     except Exception:
         logger.warning("device invite data failed")
         return json_response({"detail": "service unavailable"}, status=503)
@@ -1072,7 +1093,7 @@ async def manage_issue(request: web.Request) -> web.Response:
         code = store.create_device_invite(remark=remark, ttl=MANAGE_INVITE_TTL)
         if not isinstance(code, str) or not code:
             return json_response({"detail": "service unavailable"}, status=503)
-        payload = _manage_data_payload(store)
+        payload = _manage_data_payload(store, cfg)
     except Exception:
         logger.warning("device invite operation failed")
         return json_response({"detail": "service unavailable"}, status=503)
@@ -1083,6 +1104,77 @@ async def manage_issue(request: web.Request) -> web.Response:
             "code": code,
             "remark": remark,
             "expires_in": MANAGE_INVITE_TTL,
+            "session_expires_in": remaining,
+            **payload,
+        }
+    )
+
+
+async def manage_models(request: web.Request) -> web.Response:
+    """Save per-user frontend model visibility (stage 1: frontend filter only).
+
+    Body: {"username": "<ordinary user>", "mode": "all" | "restricted",
+           "models": ["<catalog model id>", ...]}
+    ``mode=all`` removes any restriction (default open).  ``mode=restricted``
+    stores the exact allowed list; an empty list means "no model selectable".
+    """
+    guard = _manage_guard(request)
+    if guard is not None:
+        return guard
+    cfg: Config = request.app["cfg"]
+    store: Store = request.app["store"]
+    if not _csrf_ok(request, cfg):
+        return json_response({"detail": "forbidden"}, status=403)
+    body, err = await _read_manage_json(request)
+    if err is not None:
+        return err
+    if _session(request) is not None:
+        return json_response({"detail": "forbidden"}, status=403)
+    session = _manage_session(request)
+    if session is None:
+        return _manage_unauthorized(request)
+
+    username_raw = body.get("username")
+    mode = body.get("mode")
+    if not isinstance(username_raw, str) or not username_raw.strip():
+        return json_response({"detail": "invalid request"}, status=400)
+    if mode not in ("all", "restricted"):
+        return json_response({"detail": "invalid request"}, status=400)
+    user = store.get_device_user(username_raw.strip())
+    if user is None:
+        return json_response({"detail": "invalid request"}, status=400)
+    username = user["username"]
+
+    try:
+        if mode == "restricted":
+            models_raw = body.get("models")
+            if not isinstance(models_raw, list):
+                return json_response({"detail": "invalid request"}, status=400)
+            catalog = _model_catalog(cfg)
+            valid_ids = set(model_permissions.catalog_ids(catalog))
+            if len(models_raw) > len(valid_ids):
+                return json_response({"detail": "invalid request"}, status=400)
+            clean: list[str] = []
+            for model_id in models_raw:
+                if not isinstance(model_id, str) or model_id not in valid_ids:
+                    return json_response({"detail": "invalid request"}, status=400)
+                if model_id not in clean:
+                    clean.append(model_id)
+            if not store.set_user_model_permissions(username, clean):
+                return json_response({"detail": "service unavailable"}, status=503)
+            saved = {"username": username, "mode": "restricted", "models": clean}
+        else:
+            store.clear_user_model_permissions(username)
+            saved = {"username": username, "mode": "all"}
+        payload = _manage_data_payload(store, cfg)
+    except Exception:
+        logger.warning("user model permission update failed")
+        return json_response({"detail": "service unavailable"}, status=503)
+    remaining = max(0, int(session["expires_at"]) - int(time.time()))
+    return json_response(
+        {
+            "ok": True,
+            "saved": saved,
             "session_expires_in": remaining,
             **payload,
         }
@@ -1570,7 +1662,8 @@ async def proxy_handler(request: web.Request) -> web.StreamResponse:
     if cfg.auth_mode == "invite" and dg.is_reserved_gateway_path(normalized_path):
         return json_response({"detail": "not found"}, status=404)
 
-    if _session(request) is None:
+    session = _session(request)
+    if session is None:
         if request.headers.get("Upgrade", "").lower() == "websocket":
             return json_response({"detail": "authentication required"}, status=401)
         accept = request.headers.get("Accept", "")
@@ -1586,15 +1679,89 @@ async def proxy_handler(request: web.Request) -> web.StreamResponse:
         return json_response({"detail": "not found"}, status=404)
     if websocket:
         return await _proxy_ws(request)
-    return await _proxy_http(request)
+    return await _proxy_http(request, session)
 
 
-async def _proxy_http(request: web.Request) -> web.StreamResponse:
+# Stage 1 (frontend visibility only): model-list responses of restricted users
+# are filtered to their allowed ids.  Direct model calls are intentionally not
+# intercepted in this round (server-side enforcement is a follow-up).
+MODEL_FILTER_MAX_BYTES = 4 * 1024 * 1024
+
+
+def _model_visibility_filter(
+    request: web.Request, session: dict | None, normalized_path: str
+) -> set[str] | None:
+    """Return allowed model ids when this GET must be filtered, else None."""
+    if request.method != "GET" or normalized_path not in model_permissions.MODEL_LIST_PATHS:
+        return None
+    if not isinstance(session, dict):
+        return None
+    account_hash = session.get("device_account_hash")
+    if not account_hash:
+        return None
+    try:
+        perm = request.app["store"].get_model_permission_by_account_hash(account_hash)
+    except Exception:
+        logger.warning("model permission lookup failed")
+        return None
+    if perm is None:
+        return None
+    return set(perm["models"])
+
+
+def _model_list_response(
+    request: web.Request,
+    cfg: Config,
+    upstream,
+    raw: bytes,
+    allowed: set[str],
+    gateway_logout: bool,
+) -> web.Response:
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except Exception:
+        payload = None
+    if isinstance(payload, (dict, list)):
+        filtered = model_permissions.filter_models_payload(payload, allowed)
+        new_body = json.dumps(filtered, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    else:
+        new_body = raw
+    resp = web.Response(status=upstream.status, body=new_body)
+    for key, value in upstream.headers.items():
+        kl = key.lower()
+        if kl in HOP_BY_HOP or kl in (
+            "set-cookie", "content-length", "content-encoding", "etag", "transfer-encoding",
+        ):
+            continue
+        if kl == "location":
+            value = _rewrite_location(value, cfg)
+        resp.headers[key] = value
+    if "Content-Type" not in resp.headers:
+        resp.headers["Content-Type"] = upstream.headers.get("Content-Type") or "application/json"
+    for cookie in upstream.headers.getall("Set-Cookie", []):
+        if cookie.partition("=")[0].strip() in (SESSION_COOKIE, FLOW_COOKIE, DEVICE_COOKIE, MANAGE_COOKIE):
+            continue
+        resp.headers.add("Set-Cookie", _harden_cookie(cookie, cfg))
+    if cfg.is_https:
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+    if "X-Content-Type-Options" not in resp.headers:
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+    if gateway_logout:
+        _clear_cookie(resp, SESSION_COOKIE, "/", secure=cfg.cookie_secure or cfg.is_https)
+    return resp
+
+
+async def _proxy_http(request: web.Request, session: dict | None = None) -> web.StreamResponse:
     cfg: Config = request.app["cfg"]
-    session: ClientSession = request.app["client_session"]
+    client_session: ClientSession = request.app["client_session"]
 
     upstream_url = URL(_upstream_base(cfg) + request.raw_path, encoded=True)
     headers = _build_upstream_headers(request, cfg)
+    _kind, normalized_path = classify_path(request.raw_path)
+    filtered_models = _model_visibility_filter(request, session, normalized_path)
+    if filtered_models is not None:
+        # Get an uncompressed JSON body so it can be filtered and re-sent.
+        headers = {k: v for k, v in headers.items() if k.lower() != "accept-encoding"}
     native_signout = cfg.auth_mode == "invite" and dg.is_native_signout(
         request.method, classify_path(request.raw_path)[1]
     )
@@ -1619,7 +1786,7 @@ async def _proxy_http(request: web.Request) -> web.StreamResponse:
         total=None, connect=30, sock_connect=30, sock_read=cfg.upstream_timeout
     )
     try:
-        upstream = await session.request(
+        upstream = await client_session.request(
             request.method,
             upstream_url,
             headers=headers,
@@ -1646,6 +1813,33 @@ async def _proxy_http(request: web.Request) -> web.StreamResponse:
             except Exception:
                 logger.warning("gateway session revoke failed")
         gateway_logout = True
+
+    if filtered_models is not None and upstream.status == 200:
+        clen = upstream.content_length
+        if (
+            (clen is None or clen <= MODEL_FILTER_MAX_BYTES)
+            and not upstream.headers.get("Content-Encoding")
+        ):
+            raw = b""
+            resp = None
+            try:
+                raw = await upstream.read()
+                resp = _model_list_response(
+                    request, cfg, upstream, raw, filtered_models, gateway_logout
+                )
+            except Exception:
+                logger.warning("model list filter failed; returning raw body")
+            finally:
+                upstream.close()
+            if resp is None:
+                resp = web.Response(status=upstream.status, body=raw)
+            try:
+                await resp.prepare(request)
+                await resp.write_eof()
+            except (ClientError, ConnectionError, asyncio.TimeoutError):
+                if request.transport:
+                    request.transport.abort()
+            return resp
 
     resp = web.StreamResponse(status=upstream.status)
     for key, value in upstream.headers.items():

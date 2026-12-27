@@ -33,6 +33,19 @@ EVIL_ORIGIN = "https://evil.example"
 
 SELF = "/__owu_remote"
 
+# Mock chatgpt-connect models returned by the fake upstream model-list routes.
+MOCK_MODEL_IDS = (
+    "gpt-6.3-astra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "gpt-6.1-terra",
+    "gpt-6.1-sol",
+    "gpt-6-astra",
+    "gpt-6-sol",
+    "gpt-6-luna",
+    "gpt-5.6-luna",
+)
+
 
 def make_upstream_app() -> web.Application:
     """Mock Open WebUI upstream: echo headers/body, SSE, redirect, cookies, WS."""
@@ -40,6 +53,21 @@ def make_upstream_app() -> web.Application:
 
     async def health(_req: web.Request) -> web.Response:
         return web.json_response({"ok": True, "service": "mock-upstream"})
+
+    async def models_list(_req: web.Request) -> web.Response:
+        return web.json_response(
+            {
+                "data": [
+                    {
+                        "id": model_id,
+                        "name": f"ChatGPT/{model_id}",
+                        "source": "chatgpt-connect",
+                        "object": "model",
+                    }
+                    for model_id in MOCK_MODEL_IDS
+                ]
+            }
+        )
 
     async def echo(req: web.Request) -> web.Response:
         body = await req.read()
@@ -94,6 +122,8 @@ def make_upstream_app() -> web.Application:
     app.add_routes(
         [
             web.get("/health", health),
+            web.get("/api/models", models_list),
+            web.get("/api/models/base", models_list),
             web.get("/echo", echo),
             web.post("/echo", echo),
             web.get("/events", sse),

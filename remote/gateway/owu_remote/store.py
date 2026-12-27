@@ -8,6 +8,7 @@ parameterized SQL.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import sqlite3
 import threading
@@ -110,6 +111,11 @@ class Store:
                     created_at INTEGER NOT NULL,
                     last_seen_at INTEGER NOT NULL,
                     expires_at INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS user_model_permissions (
+                    username_key TEXT PRIMARY KEY,
+                    models TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL
                 );
                 """
             )
@@ -894,6 +900,129 @@ class Store:
             )
         return out
 
+    # --- per-user model permissions (stage 1: frontend visibility) ---------
+    #
+    # A row means "explicitly restricted": ``models`` is the JSON list of
+    # allowed model ids (``[]`` = no model selectable).  No row means default
+    # open (all models).  New users therefore default to all models.
+
+    def device_username_key(self, username: str) -> Optional[str]:
+        if not isinstance(username, str) or not username.strip():
+            return None
+        return self._normalize_username(username)
+
+    def get_user_model_permissions(self, username: str) -> Optional[dict[str, Any]]:
+        key = self.device_username_key(username)
+        if key is None:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT models, updated_at FROM user_model_permissions WHERE username_key = ?",
+                (key,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            models = json.loads(row["models"])
+        except Exception:
+            models = []
+        if not isinstance(models, list):
+            models = []
+        return {
+            "restricted": True,
+            "models": [m for m in models if isinstance(m, str)],
+            "updated_at": row["updated_at"],
+        }
+
+    def list_user_model_permissions(self) -> dict[str, list[str]]:
+        """Return {username_key: [allowed model ids]} for explicitly restricted users."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT username_key, models FROM user_model_permissions"
+            ).fetchall()
+        out: dict[str, list[str]] = {}
+        for row in rows:
+            try:
+                models = json.loads(row["models"])
+            except Exception:
+                models = []
+            if not isinstance(models, list):
+                models = []
+            out[row["username_key"]] = [m for m in models if isinstance(m, str)]
+        return out
+
+    def set_user_model_permissions(self, username: str, models: list[str]) -> bool:
+        key = self.device_username_key(username)
+        if key is None or not isinstance(models, list):
+            return False
+        clean: list[str] = []
+        for item in models:
+            if not isinstance(item, str) or not item:
+                return False
+            if item not in clean:
+                clean.append(item)
+        now = int(self._clock())
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO user_model_permissions (username_key, models, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(username_key) DO UPDATE SET
+                    models = excluded.models,
+                    updated_at = excluded.updated_at
+                """,
+                (key, json.dumps(clean, ensure_ascii=False), now),
+            )
+        return True
+
+    def clear_user_model_permissions(self, username: str) -> bool:
+        key = self.device_username_key(username)
+        if key is None:
+            return False
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "DELETE FROM user_model_permissions WHERE username_key = ?", (key,)
+            )
+        return cur.rowcount > 0
+
+    def get_model_permission_by_account_hash(
+        self, account_hash: str
+    ) -> Optional[dict[str, Any]]:
+        """Resolve a gateway session's device_account_hash to a restriction.
+
+        Returns ``None`` when the account is unknown or unrestricted (default
+        open); otherwise ``{"username_key": ..., "models": [...]}``.
+        """
+        if not isinstance(account_hash, str) or not account_hash:
+            return None
+        with self._lock:
+            users = self._conn.execute(
+                "SELECT username_key, native_email FROM device_users"
+            ).fetchall()
+            key = None
+            for row in users:
+                if self._device_account_hash(row["native_email"]) == account_hash:
+                    key = row["username_key"]
+                    break
+            if key is None:
+                return None
+            perm = self._conn.execute(
+                "SELECT models FROM user_model_permissions WHERE username_key = ?",
+                (key,),
+            ).fetchone()
+        if perm is None:
+            return None
+        try:
+            models = json.loads(perm["models"])
+        except Exception:
+            models = []
+        if not isinstance(models, list):
+            models = []
+        return {
+            "username_key": key,
+            "models": [m for m in models if isinstance(m, str)],
+        }
+
     # --- maintenance ------------------------------------------------------
 
     def purge_expired(self) -> None:
@@ -922,5 +1051,6 @@ class Store:
             self._conn.execute("DELETE FROM device_trust")
             self._conn.execute("DELETE FROM manage_sessions")
             self._conn.execute("DELETE FROM device_users")
+            self._conn.execute("DELETE FROM user_model_permissions")
             if purge_credentials:
                 self._conn.execute("DELETE FROM credentials")

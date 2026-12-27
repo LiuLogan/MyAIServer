@@ -72,6 +72,7 @@ class Config:
     manage_credential_id: str = ""
     auth_mode: str = DEFAULT_AUTH_MODE
     provision_socket: str = ""
+    model_catalog_path: str = "/etc/owu-remote/model-catalog.json"
 
     @property
     def configured(self) -> bool:
@@ -182,6 +183,16 @@ class Config:
                 "OWU_REMOTE_MANAGE_CREDENTIAL_ID 必须是 16 位十六进制凭据标识"
             )
 
+        model_catalog_path = (
+            env.get("OWU_REMOTE_MODEL_CATALOG") or "/etc/owu-remote/model-catalog.json"
+        ).strip()
+        if model_catalog_path and (
+            not model_catalog_path.startswith("/")
+            or len(model_catalog_path) > 200
+            or any(ch.isspace() or ord(ch) < 32 for ch in model_catalog_path)
+        ):
+            raise ValueError("OWU_REMOTE_MODEL_CATALOG 必须是绝对路径")
+
         cfg = cls(
             upstream=upstream,
             listen_host=listen_host,
@@ -214,6 +225,7 @@ class Config:
             auth_mode=auth_mode,
             manage_credential_id=manage_credential_id,
             provision_socket=provision_socket,
+            model_catalog_path=model_catalog_path,
         )
         if cfg.session_ttl <= 0 or cfg.session_idle <= 0:
             raise ValueError("会话 TTL/空闲超时必须为正数")

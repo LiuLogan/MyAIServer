@@ -31,6 +31,11 @@ _PAGE_CSS = """
 #activeTable th,#historyTable th,#usersTable th{color:#667085;font-weight:600;white-space:nowrap;}
 .actions{display:flex;gap:8px;flex-wrap:wrap;}
 .actions button{width:auto;flex:1 1 auto;}
+.permUser{border:1px solid #e5e7eb;border-radius:8px;padding:10px;margin-top:10px;}
+.permUser h3{font-size:14px;margin:0 0 4px;}
+.permModels{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;}
+.permModels label{display:flex;align-items:center;gap:4px;font-size:12.5px;background:#f4f6f8;border-radius:6px;padding:4px 6px;cursor:pointer;}
+.permModels input{width:auto;margin:0;padding:0;}
 [hidden]{display:none !important;}
 </style>
 """
@@ -55,6 +60,7 @@ _BODY = """
     <button type="button" id="tab-issue" class="tab-btn active" role="tab" aria-controls="panel-issue" onclick="switchTab('issue')">生成邀请码</button>
     <button type="button" id="tab-active" class="tab-btn" role="tab" aria-controls="panel-active" onclick="switchTab('active')">未使用邀请码</button>
     <button type="button" id="tab-users" class="tab-btn" role="tab" aria-controls="panel-users" onclick="switchTab('users')">查看用户</button>
+    <button type="button" id="tab-models" class="tab-btn" role="tab" aria-controls="panel-models" onclick="switchTab('models')">用户模型权限</button>
   </nav>
 
   <section id="panel-issue" class="panel" role="tabpanel" aria-labelledby="tab-issue">
@@ -107,12 +113,21 @@ _BODY = """
       </table>
     </div>
   </section>
+
+  <section id="panel-models" class="panel" role="tabpanel" aria-labelledby="tab-models" hidden>
+    <h2 style="font-size:16px;margin:0 0 8px;">用户模型权限（仅前端不可选）</h2>
+    <p class="muted">默认全开：未设置的用户可使用全部模型。为某用户勾选允许的模型并点保存后，该用户前端只能看到并选择这些模型；全部取消勾选=该用户无可用模型（保存时会再确认）。刷新页面后保持。注意：本轮只做前端不可选，未授权模型的直接调用拦截属下一步。</p>
+    <div class="actions">
+      <button class="secondary" onclick="doRefresh()">刷新用户与模型列表</button>
+    </div>
+    <div id="modelsBox"></div>
+  </section>
 </section>
 <div id="msg"></div>
 """
 
 _SCRIPT = r"""
-var TABS={issue:'panel-issue',active:'panel-active',users:'panel-users'};
+var TABS={issue:'panel-issue',active:'panel-active',users:'panel-users',models:'panel-models'};
 var state={authenticated:false,busy:false,sessionTimer:null};
 function clearMsg(){var el=document.getElementById('msg');if(el){el.textContent='';}}
 function msg(text){var el=document.getElementById('msg');if(el){el.textContent=text;}}
@@ -207,6 +222,119 @@ function renderHistory(list){
   }
   box.hidden=false;
 }
+function mkBtn(text,cls,handler){
+  var b=document.createElement('button');
+  b.type='button';
+  b.textContent=text;
+  if(cls){b.className=cls;}
+  b.addEventListener('click',handler);
+  return b;
+}
+function setAllChecks(block,checked){
+  var items=block.querySelectorAll('.perm-cb');
+  for(var i=0;i<items.length;i++){items[i].checked=checked;}
+}
+function collectModels(block){
+  var out=[];
+  var items=block.querySelectorAll('.perm-cb');
+  for(var i=0;i<items.length;i++){if(items[i].checked){out.push(items[i].value);}}
+  return out;
+}
+function renderModels(data){
+  var box=document.getElementById('modelsBox');
+  if(!box){return;}
+  var users=(data&&Array.isArray(data.users))?data.users:[];
+  var catalog=(data&&Array.isArray(data.models))?data.models:[];
+  var perms=(data&&data.model_permissions&&typeof data.model_permissions==='object')?data.model_permissions:{};
+  box.textContent='';
+  if(!users.length){
+    var p=document.createElement('p');
+    p.className='muted';
+    p.textContent='暂无注册用户';
+    box.appendChild(p);
+    box.hidden=false;
+    return;
+  }
+  users.forEach(function(u){
+    var name=u.username||'';
+    var perm=perms[name]||{mode:'all',models:catalog.map(function(m){return m.id;})};
+    var allowed={};
+    (Array.isArray(perm.models)?perm.models:[]).forEach(function(id){allowed[id]=true;});
+    var block=document.createElement('div');
+    block.className='permUser';
+    var h=document.createElement('h3');
+    h.textContent=name+(u.remark?'（'+u.remark+'）':'');
+    block.appendChild(h);
+    var tag=document.createElement('p');
+    tag.className='muted';
+    tag.style.margin='0 0 4px';
+    if(perm.mode==='restricted'){
+      var n=(perm.models&&perm.models.length)?perm.models.length:0;
+      tag.textContent=(n===0)?'已限制：无可用模型':('已限制：'+n+' / '+catalog.length+' 个模型');
+    }else{
+      tag.textContent='默认全开：可使用全部模型';
+    }
+    block.appendChild(tag);
+    var grid=document.createElement('div');
+    grid.className='permModels';
+    catalog.forEach(function(m){
+      var lab=document.createElement('label');
+      var cb=document.createElement('input');
+      cb.type='checkbox';
+      cb.className='perm-cb';
+      cb.value=m.id;
+      cb.checked=(perm.mode==='all')?true:!!allowed[m.id];
+      var span=document.createElement('span');
+      span.textContent=m.name||m.id;
+      lab.appendChild(cb);
+      lab.appendChild(span);
+      grid.appendChild(lab);
+    });
+    block.appendChild(grid);
+    var acts=document.createElement('div');
+    acts.className='actions';
+    acts.appendChild(mkBtn('全选','secondary',function(){setAllChecks(block,true);}));
+    acts.appendChild(mkBtn('清空','secondary',function(){setAllChecks(block,false);}));
+    acts.appendChild(mkBtn('保存','',function(){saveUserModels(name,block);}));
+    acts.appendChild(mkBtn('恢复默认全开','secondary',function(){resetUserModels(name);}));
+    block.appendChild(acts);
+    box.appendChild(block);
+  });
+  box.hidden=false;
+}
+async function saveUserModels(name,block){
+  clearMsg();
+  var models=collectModels(block);
+  if(models.length===0){
+    if(!confirm('该用户将没有任何可用模型（前端无模型可选），确定保存？')){return;}
+  }
+  try{
+    var r=await postJSON('/__owu_remote/manage/models',{username:name,mode:'restricted',models:models});
+    if(handleAuthError(r)){return;}
+    if(r.status===429){msg('尝试次数过多，请稍后再试。');return;}
+    if(r.status===400){msg('保存失败：请求无效（用户或模型不存在）。');return;}
+    if(r.status!==200){msg('保存失败，请重试。');return;}
+    applyData(r.json);
+    if(r.json&&typeof r.json.session_expires_in==='number'){setSessionTimer(r.json.session_expires_in);}
+    msg('已保存 '+name+' 的模型权限。');
+  }catch(e){
+    msg('请求失败，请重试。');
+  }
+}
+async function resetUserModels(name){
+  clearMsg();
+  try{
+    var r=await postJSON('/__owu_remote/manage/models',{username:name,mode:'all'});
+    if(handleAuthError(r)){return;}
+    if(r.status===429){msg('尝试次数过多，请稍后再试。');return;}
+    if(r.status!==200){msg('操作失败，请重试。');return;}
+    applyData(r.json);
+    if(r.json&&typeof r.json.session_expires_in==='number'){setSessionTimer(r.json.session_expires_in);}
+    msg('已恢复 '+name+' 为默认全开。');
+  }catch(e){
+    msg('请求失败，请重试。');
+  }
+}
 function renderUsers(list){
   var box=document.getElementById('usersBox');
   var body=document.getElementById('usersBody');
@@ -250,16 +378,17 @@ function applyData(data){
   renderActive(history);
   renderUsers(users);
   renderHistory(history);
+  renderModels(data);
 }
 function clearData(){
   var box=document.getElementById('codeBox');
   var input=document.getElementById('codeInput');
   if(box){box.hidden=true;}
   if(input){input.value='';}
-  ['activeBox','usersBox','historyBox'].forEach(function(id){
+  ['activeBox','usersBox','historyBox','modelsBox'].forEach(function(id){
     var el=document.getElementById(id);if(el){el.hidden=true;}
   });
-  ['activeBody','usersBody','historyBody'].forEach(function(id){
+  ['activeBody','usersBody','historyBody','modelsBox'].forEach(function(id){
     var el=document.getElementById(id);if(el){el.textContent='';}
   });
 }
