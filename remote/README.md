@@ -313,6 +313,12 @@ owu-remote-provision.service（root）
   更早的修复前基线（2026-12-25 初版）：单元测试 **55** 项、独立黑盒 **57** 项、隔离集成 **16** 项 PASS、部署自检 **5 步全过** `SELFTEST_OK`；当时 `healthz` 200 `configured=false`，尚未完成 Tailscale 登录与 Passkey 录入。
 - 当时仍未实测（不得写成已通过）：Funnel 真实公网转发下的请求头（`X-Forwarded-*`、Host、Origin）透传、真实链路 WSS、安卓真机与移动数据网络（T08）、断线重连与重复执行检查（T09）、入口侧双向流量测量（T10）、Windows 锁屏/重启前后可达性（T11）、外网匿名访问控制与退出后重放（T07）。
 
+### 9.4 用户模型权限（阶段 1：仅前端不可选，2026-12-27）
+
+- 管理员页 `/__owu_remote/manage` 新增「用户模型权限」页签与接口 `POST /__owu_remote/manage/models`：按普通用户配置允许的 9 个 chatgpt-connect 模型（默认全开；清空=前端无模型；恢复默认全开删除限制）。存储于网关 `state.db` 的 `user_model_permissions` 表；模型目录文件 `/etc/owu-remote/model-catalog.json`（缺失时回退内置 9 模型目录）。
+- 网关仅对受限用户过滤 `GET /api/models`（及 `/api/models/base` 等）的返回，使其前端不可选未允许模型；**未做**后端 completions 拦截（属下一步）。
+- 现网部署状态（受"全程热升级"约束，网关代码未部署、待批准）、设计、测试结果与风险见 `docs/collab/CLI-MAINTENANCE.md` 第 10 节。
+
 以上模块内测试与自检**不计入** T07–T11 验收通过；主项目验收结论以 [`ACCEPTANCE.md`](../ACCEPTANCE.md) 为准。
 
 ## 10. 已知限制

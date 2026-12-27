@@ -229,3 +229,57 @@ WSL work/fork/edge test_edge.py            -> SUMMARY pass=85 fail=0
   - 删除 `remote/devapp/`：`progress.txt`、`test_device_gateway_synth.py`（及 `__pycache__/`）。
 - **保留（回滚资产，未删）**：`/opt/localgpt-ui/releases` 历史版本、`/opt/owu-remote` 备份、DB 备份、`docs/collab/archive/` 归档、`work/` 现存测试与报告。
 - 未做真实模型/账号验收，未触碰 remote-browser-lab，未改服务配置。
+
+## 10. 2026-12-27 第四轮：按用户前端模型可见性（阶段 1：仅前端不可选）+ 热升级约束
+
+### 10.1 需求、范围与设计
+- 需求：管理员页面 `/__owu_remote/manage` 增加「用户模型权限」页签，按用户勾选允许的模型（9 个 chatgpt-connect 模型），保存持久化；普通用户前端模型选择器只显示/可选其允许的模型。
+- **本轮机主收窄范围**：只做「前端不可选」。**后端 completions 直调拦截未实现（下一步）**；不改 Open WebUI 原生 access_grants（`user:* read` 保持不动）；不直改 `webui.db`；不动容器配置。
+- 策略：默认全开（未设置的用户/新用户可用全部模型）；管理员显式保存后该用户只看到允许列表；清空列表=该用户前端无模型；「恢复默认全开」删除限制。
+- 存储：网关 `state.db` 新表 `user_model_permissions(username_key TEXT PRIMARY KEY, models TEXT(JSON), updated_at INTEGER)`；无行=默认全开，有行=白名单（`[]`=无模型）。`reset_all` 同步清空该表。
+- 模型目录：`/etc/owu-remote/model-catalog.json`（`0640 root:owu-remote`，620 字节；9 个 chatgpt-connect 模型 id + 展示名，经管理员 API 只读取得后生成，只写 id/name，不含凭据）；可用 `OWU_REMOTE_MODEL_CATALOG` 覆盖路径（必须绝对路径）；文件缺失/非法时回退内置 9 个模型 id 列表。
+- 管理接口：`POST /__owu_remote/manage/models`，body `{"username","mode":"all"|"restricted","models":[...]}`；沿用管理员会话 cookie、`_manage_guard` 限流、Host/Origin/CSRF（`_csrf_ok`）、JSON 读取（`_read_manage_json`）。未登录 401；携带普通登录会话 403；坏 Origin 403；非 JSON 415；未知用户 / 未知模型 id / 非法 mode / models 非列表 / 超目录长度 400；重复 id 去重；成功返回 `saved` + 最新 `models`/`model_permissions` 数据载荷。
+- 数据载荷：`manage/verify|data|issue|models` 均新增 `models`（目录）与 `model_permissions`（每用户 `{mode, models}`；默认全开给出全部目录 id）。
+- 前端过滤：网关代理层仅对已登录用户的 `GET /api/models`、`/api/models/base`、`/api/v1/models`、`/api/v1/models/base` 生效——按会话 `device_account_hash` 匹配 `device_users.native_email` 哈希 → 查限制 → 有则把上游 JSON（`{"data":[...]}` 等）过滤为允许 id（保留原字段与顺序）；无限制/未知账号原样放行。过滤时对上游去掉 `Accept-Encoding` 取未压缩 JSON，响应丢弃 `Content-Encoding`/`ETag` 并重算长度；过滤失败回退原始响应体（前端可见性兜底，不拦截）。
+- 管理页 UI：新页签列出注册普通用户与 9 个模型复选框，支持 全选 / 清空 / 保存 / 恢复默认全开；保存空列表弹出确认提示；刷新后保持；页面文案注明「仅前端不可选，未授权模型的直接调用拦截属下一步」。
+
+### 10.2 改动文件
+- 新增 `remote/gateway/owu_remote/model_permissions.py`：目录加载/回退、`filter_models_payload`、`MODEL_LIST_PATHS`、`DEFAULT_MODEL_IDS`。
+- `remote/gateway/owu_remote/store.py`：新表 + `get_user_model_permissions` / `list_user_model_permissions` / `set_user_model_permissions` / `clear_user_model_permissions` / `get_model_permission_by_account_hash` / `device_username_key`；`reset_all` 清理。
+- `remote/gateway/owu_remote/config.py`：`model_catalog_path`（`OWU_REMOTE_MODEL_CATALOG`，默认 `/etc/owu-remote/model-catalog.json`）。
+- `remote/gateway/owu_remote/app.py`：`manage_models` 路由与处理；`_manage_data_payload` 增 `models`/`model_permissions`；代理层 `_model_visibility_filter` / `_model_list_response` 过滤模型列表。
+- `remote/gateway/owu_remote/manage_page.py`：新页签/面板/CSS/JS（`renderModels` / `saveUserModels` / `resetUserModels`）。
+- `remote/gateway/owu_remote/__main__.py`：热升级就绪——`TCPSite(..., reuse_port=True)` + SIGTERM/SIGINT 优雅排空（先关监听 socket，已有连接继续，`OWU_REMOTE_DRAIN_TIMEOUT` 默认 300s）。
+- `remote/tests/harness.py`：模拟上游新增 `GET /api/models`、`/api/models/base`（9 个 chatgpt-connect 模型）。
+- 新增 `remote/tests/test_user_model_permissions.py`（7 个测试）。
+
+### 10.3 离线测试（WSL，`/opt/owu-remote/venv/bin/python`）
+- 新增 `test_user_model_permissions`：**7/7 OK** —— 覆盖管理页渲染新页签；未登录 401 / 普通会话 403（含带管理员会话同时带普通会话）；坏 Origin 403；非 JSON 415；默认全开（含新注册用户）；限制后 `/api/models` 与 `/api/models/base` 过滤且保留字段、其他用户不受影响、持久化与页面刷新保持、修改限制；空列表=无模型；`mode=all` 恢复全开；未知用户/未知模型/非法 mode/超长列表 400、重复 id 去重；目录文件覆盖内置目录。
+- 回归：`remote/gateway` 单测 **70 tests OK (skipped=1)**；`remote/tests` 黑盒 **224 tests OK**。
+
+### 10.4 网关部署（已上线：机主先后指示「全程热升级」「现在开始允许宕机升级了」）
+- 热升级阶段核查（供记录）：旧进程 MainPID 190 启动时未启用 SO_REUSEPORT、无优雅排空信号处理；从外部以 SO_REUSEPORT 再绑 `127.0.0.1:18443` 实测 `EADDRINUSE`，因此旧进程在线的零中断接管不可行；当时按机主约束暂停、未重启。
+- 机主放开宕机升级后：2026-12-27 18:29 (JST) 执行 `bash work/fork/captain/deploy_gateway.sh deploy`，按「预检→暂存→候选 env 校验→备份→切换→重启→健康检查」完成。
+  - 备份：`/opt/owu-remote/app.captain-backup-20261227-182935`、`/etc/owu-remote/gateway.env.captain-backup-20261227-182935`、`/opt/owu-remote/provision.captain-backup-20261227-182935`；回滚：`bash work/fork/captain/deploy_gateway.sh rollback 20261227-182935`。
+  - 重启服务：`owu-remote-provision.service`、`owu-remote-gateway.service`（`localgpt-ui` 未因网关部署重启）。`owu-remote-gateway` MainPID `190 → 854187`，active，`127.0.0.1:18443`；provision socket 存在。
+  - 部署脚本尾部输出一次 `ConnectionRefusedError`（重启后 2s 等待与新版 `__main__` 建表后约 3s 才绑定 18443 的竞态）；复核确认未触发回滚，线上即新版本且备份为旧代码。
+- 上线核验（WSL 回环）：线上文件 sha256 与主仓一致（`app.py 7f980bcb…`、`store.py 747d5550…`、`manage_page.py cc13aa96…`、`model_permissions.py d0f05f35…`、`__main__.py be38f910…`、`config.py 44c2957b…`）；`/__owu_remote/healthz` 200 `{"ok":true,"configured":true}`；管理页 200 且含「用户模型权限」「普通用户列表」；`POST /__owu_remote/manage/models` 无管理员会话 401、坏 Origin 403；未登录 `GET /api/models` 401；未登录 `/` 302→登录页 200；下游 `18089 /health`、`/`、`/api/config` 200，`18080 /healthz` 200；`owu-remote` 用户可读 `/etc/owu-remote/model-catalog.json`；三服务 active，provision socket 存在。未做真实账号登录/补全，未做带 Passkey 的管理操作实测（由离线测试覆盖）。
+- 已部署的新版本内置热升级能力：`TCPSite(..., reuse_port=True)`（下次升级可另起候选进程共享 18443）+ SIGTERM/SIGINT 优雅排空（先关监听，已有连接继续，`OWU_REMOTE_DRAIN_TIMEOUT` 默认 300s）。注意现 unit `TimeoutStopSec=10`，若要让排空 >10s 生效需另行批准调大（如 300s），本轮未改 unit。
+
+### 10.5 前端新会话默认模型 `gpt-5.6-luna`（已上线）
+- 改动（`work/fork/source/spin-release` 与 `work/fork/source/Local-GPT-UI` 双副本逐字节一致；子仓 Local-GPT-UI 本地提交 `c99d3dd`，分支 localgpt，未 push）：
+  - 新增 `src/lib/components/chat/defaultModel.ts`：限制用户（无 luna）回退首个可见模型，空列表返回 `''`。
+  - 修改 `src/lib/components/chat/Chat.svelte`：新会话默认按上述规则选择；已有会话不覆盖；URL 参数/文件夹限定/嵌入临时会话分支未动。
+  - 双副本 sha256：`Chat.svelte 04fecbca…`、`defaultModel.ts 21d6f508…`。
+- 离线测试：`test-default-model.mjs` **13/13**；回归 completion-recovery 18/18、history-load-guard 11/11、localModelOptions 8/8。
+- 构建：首次 vite build 在 rendering chunks 停滞约 18 分钟（CPU 近零增长），终止后同命令重试成功（EXIT 0，约 49m31s；日志 `work/fork/source/spin-build-default-model-2.log`）。
+- 发布：新 release `/opt/localgpt-ui/releases/v0.14.3-20261227T105524Z-423826e2`（短 hash `423826e2`）；`current` 指向新版本；`localgpt-ui.service` 重启一次（serve.py 启动时固定 dist_root，切软链后需重启）：MainPID `461665 → 1093394`，User localgpt-ui，active。
+- 线上核验：带 Host `18089 /health`、`/`、`/api/config` 均 200；线上 `/` 返回 index.html sha256 `1a5d9c1e…` 与新 release 一致；chunk `D3-Fxua4.js` sha256 `d34d0ee9…` 本地=线上；新 release 0 个 `.map`、5091 个 build 文件。基线分享版 release `v0.14.3-20261227T071136Z-093d52a0` 未被改写（index mtime 16:07、sha256 `1b3e50d3…`），历次回滚点（094136Z / 130348Z / 142307Z / 071136Z）均保留；回滚 = 切 current 软链后重启 localgpt-ui。
+- 剩余：未做真机/真实模型目击验收；账户保存默认模型 `$settings.models` 不参与新会话初始选择（当前会话手动切换仍尊重）；旧标签页需刷新加载新 chunk；首次构建挂起根因未定位。
+
+### 10.6 剩余风险与未做项
+- **仅前端不可选**：受限用户仍可通过直接调用 `/api/chat/completions` 等接口使用未允许模型（服务端强制拦截属下一步，未做）。
+- 已打开的旧页面若在本地状态里选中了已被禁的模型，前端可能仍保留该选择（后端未拦截）。
+- 受限用户默认模型回退：前端在 `/api/models` 过滤后的可见列表中按「luna→首个可见→空」选择，空列表不自动选模型；未做真实受限账号目击验收。
+- 模型目录为部署时静态快照：Open WebUI 增删模型后需刷新 `/etc/owu-remote/model-catalog.json`；不在目录中的 id 会被 400 拒绝、不参与勾选。
+- 只有 `device_users` 中的普通用户可在管理页配置；非邀请流程创建的原生账号不在列表、默认全开不受限。
