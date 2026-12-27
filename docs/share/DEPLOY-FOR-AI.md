@@ -1,6 +1,6 @@
-# 给朋友 AI 的部署施工图 + 验收标准
+# 自部署施工图 + 验收标准
 
-> 面向执行者（朋友自己的 AI / 运维人员）的全新安装手册。文中所有域名、用户名、邮箱、路径、口令均为占位符，必须由部署者按自己环境替换；本包**不含**任何真实凭据、密钥、数据库、环境文件或对方的部署状态。
+> 面向执行者（AI 智能体或运维人员）的通用安装手册。文中所有域名、用户名、邮箱、路径、口令均为占位符，必须由部署者按实际环境替换；本部署包**不含**任何真实凭据、密钥、数据库、环境文件或既有部署状态。
 >
 > 版本说明：本分支基于父提交 `0ab215b`；完整提交以 `git log 0ab215b..HEAD` 为准。本包只含部署文档与前端预构建产物说明。
 >
@@ -8,7 +8,19 @@
 
 ---
 
-## 1. 前提条件
+## 部署总览
+
+1. **这是一个什么系统**：一套可对外访问的自托管 AI 聊天服务。普通用户通过浏览器注册、登录、选择模型并对话；管理员在独立管理页绑定 Passkey 后生成一次性邀请码、查看用户和发码记录。
+2. **它的实现机制**：Tailscale Funnel 提供 HTTPS 公网入口 → 邀请码网关（`owu-remote-gateway.service`，`127.0.0.1:18443`）→ 边缘服务（`localgpt-ui.service`，`127.0.0.1:18089`，提供静态前端并反向代理）→ Open WebUI 容器（`127.0.0.1:18080`）→ Docker 私网 Terminal 容器（Codex CLI）。网关负责邀请码注册/登录、设备信任、管理员 Passkey 与路径校验；状态保存在本机 SQLite；前端产物与容器镜像版本按本手册锁定。详细链路见第 4 节。
+3. **部署需要的硬件和软件**：Windows 10/11 + WSL2（启用 systemd）、Docker Engine（在 WSL 内）、Python 3 + venv、Git、curl、Tailscale（WSL 内安装并使用 Funnel）。建议硬件至少 4 核 CPU、8 GB 内存、20 GB 可用磁盘，实际按模型连接与容器负载调整。完整清单见第 1 节。
+4. **先安装所有第三方依赖，再开始实施**：进入第 6 节部署前，必须把全部硬性条件准备好并逐项验证：WSL2 与 systemd、Docker Engine、Python/venv、Git/curl、Tailscale 登录与 Funnel 权限、按锁定摘要拉取两个容器镜像，以及部署者本人的 Codex / ChatGPT 账号登录授权。**任何一项未通过都不要继续后续安装**，避免中途失败留下半成品；核对清单见 6.0。
+5. **部署完成后，给用户两个网址**：以实际生成的公网域名为准，把下面两个地址和 `docs/share/USER-GUIDE.md` 一起交给使用者：
+   - 普通用户入口：`<your-public-origin>/`
+   - 管理员入口：`<your-public-origin>/__owu_remote/manage`
+
+---
+
+## 1. 硬件与软件要求（前提条件）
 
 部署在一台 Windows 10/11 + WSL2 的机器上，全部服务运行在 WSL 发行版内（本手册以发行版名 `<your-wsl-distro>` 为例，可用 `wsl -l -v` 查询）。
 
@@ -24,7 +36,7 @@
 | 账号侧 | 部署者本人在浏览器完成自己的 Codex / ChatGPT 登录授权 | 本包不代登录、不复制授权链接/验证码；连接器与模型登录在 Open WebUI 内由部署者自己配置 |
 | 自行生成的材料 | 管理员 Passkey 凭据、Open WebUI 原生管理员账号、普通用户账号、邀请码、各 secret 文件 | 全部由部署者生成并保管，见第 5 节 |
 
-**本包明确不含**：对方的 `webui.db`、网关 `gateway.env`、任何 secret 文件、会话/Passkey 凭证、真实域名配置值、备份快照、聊天记录与附件。换机或重装时这些状态不会迁移，需按本手册重新初始化。
+**本部署包不包含**：现有环境的 `webui.db`、网关 `gateway.env`、任何 secret 文件、会话/Passkey 凭证、真实域名配置值、备份快照、聊天记录与附件。换机或重装时这些状态不会迁移，需按本手册重新初始化。
 
 ---
 
@@ -60,9 +72,9 @@
 | Open WebUI | `ghcr.io/open-webui/open-webui`，版本 `0.14.3` | `49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076` |
 | Open Terminal / Codex CLI | `ghcr.io/open-webui/open-terminal` | `d64b8ad16d09e272d1d4b206eb7c82f6f2b028d3da10416fd542caa5a1ca9a25` |
 
-### 2.4 本包文件映射（合入分享分支后的路径）
+### 2.4 文件映射（仓库内路径）
 
-| 本包路径 | 分享分支路径 | 用途 |
+| 文件 | 仓库内路径 | 用途 |
 |---|---|---|
 | `docs/share/USER-GUIDE.md` | `docs/share/USER-GUIDE.md` | 给人看的使用说明（普通入口 / 管理员入口 / 邀请码 / 常见问题） |
 | `docs/share/DELIVERABLES.md` | `docs/share/DELIVERABLES.md` | 交付清单、大小、SHA256、路径映射 |
@@ -233,6 +245,23 @@
 > 以下命令在 WSL 内以 root 执行（`wsl -d <your-wsl-distro> -u root -- bash -lc "..."`）；Windows 侧 PowerShell 入口脚本 `remote/scripts/remote.ps1` 可串联等价动作。长脚本建议落成 `.sh` 文件再执行，避免引号转义问题。
 > 路径中的 `<...>` 全部替换为实际值；未列出的 secret 值不要写进任何文档或聊天。
 
+### 6.0 开工前硬性条件（全部通过再继续）
+
+**先把所有第三方依赖安装并验证完，再开始 6.1 之后的实施。**
+
+| 依赖 / 条件 | 准备动作 | 验证命令 / 通过标准 |
+|---|---|---|
+| Windows + WSL2 + systemd | 按第 1 节启用 WSL2 与 `/etc/wsl.conf` 的 `systemd=true`，重启 WSL | `wsl -l -v` 中发行版 `VERSION=2`；`systemctl is-system-running` 正常；`ls -l /dev/net/tun` 存在 |
+| Docker Engine + Compose | 在 WSL 内安装 Docker Engine 并设为 systemd 服务 | `systemctl is-active docker` 为 `active`；`docker compose version` 正常 |
+| 基础工具 | 安装 Git、Python 3（含 venv）、curl、tar | `git --version`、`python3 --version`、`python3 -m venv --help`、`curl --version` 均成功 |
+| Tailscale + Funnel | 在 WSL 内安装 tailscaled 并登录 Tailscale，在控制台确认 Funnel 可用于你的账号/域名（步骤见 6.6；此阶段可先完成第三方安装和登录） | `tailscale version` 正常；`tailscale status` 显示已登录；`tailscale funnel status` 可读取 |
+| 容器镜像 | 按 2.3 节锁定版本与摘要准备 `/opt/owu-mobile/compose.yaml`，先拉取镜像，不要直接启动业务 | `docker compose -f /opt/owu-mobile/compose.yaml pull` 成功；`docker image inspect` 的 digest 与 2.3 节一致 |
+| 资源余量 | 确认磁盘与内存满足容器、镜像和日志空间 | `df -h /`、`free -h` 无明显不足（建议至少 4 核 / 8 GB / 20 GB 可用磁盘） |
+| 账号与授权 | 部署者本人可登录自己的 Codex / ChatGPT 账号，并可在浏览器完成 Open WebUI 管理员注册与连接器授权 | 本人可正常打开授权页面；本包不代登录、不复制验证码或授权链接 |
+| 端口 | 部署前确认 18080 / 18089 / 18443 / 443 未被已有服务占用 | `ss -ltnp` 中无冲突监听；如有占用先解决再继续 |
+
+只要有一项未通过，先补齐该项，不要进入 6.1；否则会在部署中途失败并留下半成品。
+
 ### 6.1 准备与核对
 
 ```bash
@@ -378,6 +407,15 @@ bash docs/share/verify-share.sh
 ```
 
 脚本逐项输出 PASS/FAIL，末行给汇总；脚本顶部变量按本机环境调整（origin、host、端口、期望 release 版本）。
+
+### 6.11 交付给使用者
+
+验收通过后，把下面两个实际可访问的网址连同 `docs/share/USER-GUIDE.md` 一起交给使用者（域名以本机实际生成的公网地址为准）：
+
+- **普通用户入口**：`<your-public-origin>/`
+- **管理员入口**：`<your-public-origin>/__owu_remote/manage`
+
+其中管理员入口只用于 Passkey 验证、生成邀请码和查看用户，不提供聊天；普通用户日常只使用普通入口。
 
 ---
 
