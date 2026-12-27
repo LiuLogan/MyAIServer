@@ -101,8 +101,8 @@ else
   bad "管理页异常（status=$code，期望 200 且含“设备邀请码”）"
 fi
 
-# 未登录访问管理数据接口：应 401
-code=$(probe "$GW_PORT" /__owu_remote/manage/data "$PUBLIC_HOST" "" POST)
+# 未登录访问管理数据接口（带正确 Origin，避免先触发 CSRF 403）：应 401
+code=$(probe "$GW_PORT" /__owu_remote/manage/data "$PUBLIC_HOST" "$PUBLIC_ORIGIN" POST)
 if [ "$code" = "401" ]; then
   ok "未登录 POST /manage/data 返回 401"
 else

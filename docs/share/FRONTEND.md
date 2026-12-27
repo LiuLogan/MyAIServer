@@ -149,7 +149,7 @@ tar -C /opt/localgpt-ui/releases --numeric-owner \
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | 18089 不带 Host 头返回 403 | Host 守卫预期行为 | 经公网域名访问即带正确 Host；本机探测需 `-H "Host: <your-public-host>"` |
-| 切链后页面仍是旧版 | 边缘服务未重启，`--dist` 在启动时解析固定 | `systemctl restart localgpt-ui.service` |
+| 切链后页面仍是切换前版本 | 边缘服务未重启，`--dist` 在启动时解析固定 | `systemctl restart localgpt-ui.service` |
 | 静态资源 404 | `build/` 解包不完整或软链指向错误 release | 核对 `current` 软链目标与 `build/index.html` 存在性 |
 | 页面 JS 报错、白屏 | 产物混入 `.map` 缺失/构建不完整/上游版本不符 | 重新构建或换回预构建包；核对上游 0.14.3 基线 |
 | 打包体积过大 | 误打入 `node_modules/`、`.git/` 或缓存 | 按第 4.3 节排除项重新打包 |

@@ -18,11 +18,11 @@
 
 | 文件 | 大小（字节） | SHA256 | 说明 |
 |---|---:|---|---|
-| `docs/share/DEPLOY-FOR-AI.md` | 36,622 | `b37ace44495b9f5a8e9d16e4734035c1dcb04ef7b2e879941dd37f748bd7c2ef` | 自部署施工图 + 验收标准（含部署总览、开工前硬性条件核对表、交付两个网址） |
+| `docs/share/DEPLOY-FOR-AI.md` | 37,039 | `8a12413a4efb35090bfb88018c3f01aeacf503bcf5c9fea0d2aa851c24805f54` | 自部署施工图 + 验收标准（含部署总览、开工前硬性条件核对表、交付两个网址） |
 | `docs/share/USER-GUIDE.md` | 932 | `61f505e063c9c123accf53cfba262cc29520f29ae28bf50272c00446ebfa3c62` | 给普通使用者的使用说明（精简版） |
-| `docs/share/FRONTEND.md` | 6,848 | `997da3564d36c9a12f26ac2f3b8fe402dd6a0758310831b16163f6554067ad30` | 前端成果获取 / 解包 / 校验 / 备选源码构建 |
-| `docs/share/gateway.env.example` | 3,555 | `3b2e978db97f6dd1ae334835dac67d26e93a24066adb0c15bf57483936a2f1c1` | 网关 env 模板（仅键名 + 占位值 + 注释） |
-| `docs/share/verify-share.sh` | 6,360 | `6ea322302d70b849f603fb60aad2b2e79dc8b111b70cb4e88cd189d800cd8b14` | 验收脚本（只读探测，输出 PASS/FAIL，LF 行尾） |
+| `docs/share/FRONTEND.md` | 6,857 | `f8f018c1502aded564916d8a609548a46773ec97c8a3d4be1a2b78cea27786e5` | 前端成果获取 / 解包 / 校验 / 备选源码构建 |
+| `docs/share/gateway.env.example` | 3,589 | `4250bec5511aa0111eedf6629be8d09c912fe9f450c948d594221fc27d0f6e01` | 网关 env 模板（仅键名 + 占位值 + 注释） |
+| `docs/share/verify-share.sh` | 6,423 | `fb971167d25ba6b86eba51bebbcf74d35802c250cbf6925c52a3e2d3d7dab8b0` | 验收脚本（只读探测，输出 PASS/FAIL，LF 行尾） |
 | `docs/share/localgpt-ui-v0.14.3-20261227T071136Z-093d52a0.tar.gz` | 37,051,286 | `1faec36848fd0930953490a909353aae16a53b4c5662e692e369ae56a7436faf` | 前端预构建产物（不入镜像层，解压部署用） |
 | `docs/share/DELIVERABLES.md` | 本文件 | — | 交付清单与校验值 |
 

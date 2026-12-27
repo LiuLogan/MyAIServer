@@ -236,7 +236,7 @@
 | 普通用户名 / 密码 | 普通用户在注册页自行指定（或部署者代设） | 落 Open WebUI 原生账号；不进仓库 |
 | 邀请码 | 管理页 `POST /manage/issue` 生成，10 分钟有效、一次性、新码替代旧码 | 由机主手工转发给受邀人 |
 | Codex / ChatGPT 登录态 | 部署者本人在浏览器与终端容器内完成 | 终端卷 `owu_mobile_codex`；不外发 |
-| compose secret（webui / terminal / siwc） | 本机生成的随机强值 | `/opt/owu-mobile/secrets/`，0400 root:root |
+| compose secret（`webui` / `terminal`；`siwc` 为脚本生成的预留项，compose 当前未引用） | 本机生成的随机强值（脚本 `scripts/bootstrap.sh` 可生成） | `/opt/owu-mobile/secrets/`，0400 root:root |
 
 ---
 
@@ -275,7 +275,7 @@ systemctl is-active docker
 
 ### 6.2 启动 Open WebUI 与终端容器
 
-1. 按基线 `compose.yaml`、`images.lock`、`seccomp/terminal.json` 准备 `/opt/owu-mobile/`（compose 文件、seccomp、guard.txt）。
+1. 按基线 `compose.yaml`、`images.lock`、`seccomp/terminal.json` 准备 `/opt/owu-mobile/`（compose 文件、seccomp、`guard.txt`；`guard.txt` 内容可为一句只读隔离说明，权限 0444，`scripts/bootstrap.sh` 会自动生成）。
 2. 在 `/opt/owu-mobile/.env` 写本机变量（值占位）：
 
 ```dotenv
@@ -291,7 +291,7 @@ docker volume create owu_mobile_project
 docker volume create owu_mobile_codex
 ```
 
-4. 准备 `secrets/webui`、`secrets/terminal`、`secrets/siwc`（随机 64 位十六进制，0400 root:root）。
+4. 准备 `secrets/webui`、`secrets/terminal`（compose 引用；可一并生成 `secrets/siwc` 作为预留），随机 64 位十六进制，`secrets/*` 0400 root:root，`secrets/terminal` 属主 1000:1000（也可用 `scripts/bootstrap.sh` 一次生成全部 secret 与 `guard.txt`）。
 5. 拉起容器：
 
 ```bash
@@ -427,7 +427,7 @@ bash docs/share/verify-share.sh
 - [ ] 18443、18089、18080 均监听 `127.0.0.1`；443 由 tailscaled 监听。
 - [ ] 带 `Host: <your-public-host>` 的 18443 `/__owu_remote/healthz` 返回 200，body 含 `"ok": true` 与 `"configured": true`。
 - [ ] 带 Host 头的 18089 `/health` 返回 200 `{"status":true}`；裸回环访问 18089 返回 403。
-- [ ] 管理页 `GET /__owu_remote/manage` 带 Host 头返回 200，含管理页关键文案；未登录 `POST /manage/data` 返回 401；带错误 `Origin` 的 POST 返回 403。
+- [ ] 管理页 `GET /__owu_remote/manage` 带 Host 头返回 200，含管理页关键文案；带正确 `Origin` 的未登录 `POST /manage/data` 返回 401；带错误 `Origin` 的 POST 返回 403。
 - [ ] 18080 `/health` 返回 200 `{"status":true}`。
 - [ ] provisioner socket 存在，属主 `root:owu-remote`，模式 0660；状态目录 `/var/lib/owu-remote` 为 0700 owu-remote。
 - [ ] 容器：`owu_mobile-webui-1` healthy，`owu_mobile-terminal-1` running。
@@ -469,10 +469,10 @@ bash docs/share/verify-share.sh
 
 ### 9.2 前端 release 回滚
 
-保留上一版 `/opt/localgpt-ui/releases/<旧版本>/`，切软链：
+保留上一版 `/opt/localgpt-ui/releases/<上一版本>/`，切软链：
 
 ```bash
-ln -sfn -- releases/<旧版本> /opt/localgpt-ui/.current.new
+ln -sfn -- releases/<上一版本> /opt/localgpt-ui/.current.new
 mv -Tf -- /opt/localgpt-ui/.current.new /opt/localgpt-ui/current
 systemctl restart localgpt-ui.service
 ```
