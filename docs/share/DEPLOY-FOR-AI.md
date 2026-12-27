@@ -55,7 +55,7 @@
 | 项 | 值 |
 |---|---|
 | 前端发布版本 | `v0.14.3-20261227T071136Z-093d52a0` |
-| 压缩包 | `localgpt-ui-v0.14.3-20261227T071136Z-093d52a0.tar.gz`（位于本包根目录） |
+| 压缩包 | `docs/share/localgpt-ui-v0.14.3-20261227T071136Z-093d52a0.tar.gz`（仓库内） |
 | 压缩包大小 | 37,051,286 字节（约 35.3 MiB） |
 | 压缩包 SHA256 | `1faec36848fd0930953490a909353aae16a53b4c5662e692e369ae56a7436faf` |
 | 包内文件数 | 5092（不含目录条目） |
@@ -82,7 +82,7 @@
 | `docs/share/gateway.env.example` | `docs/share/gateway.env.example` | 网关环境文件模板（仅键名 + 占位值） |
 | `docs/share/FRONTEND.md` | `docs/share/FRONTEND.md` | 前端成果获取 / 解包 / 校验 / 备选构建 |
 | `docs/share/verify-share.sh` | `docs/share/verify-share.sh` | 验收脚本（输出 PASS/FAIL） |
-| `localgpt-ui-v0.14.3-20261227T071136Z-093d52a0.tar.gz` | 随分享包发布的独立压缩包（不入 Git，解压部署用） | 前端预构建产物 |
+| `docs/share/localgpt-ui-v0.14.3-20261227T071136Z-093d52a0.tar.gz` | `docs/share/localgpt-ui-v0.14.3-20261227T071136Z-093d52a0.tar.gz` | 前端预构建产物（随仓库分发，解压部署用） |
 
 ---
 
