@@ -15,11 +15,11 @@ import urllib.parse
 from datetime import datetime, timezone, timedelta
 
 BASE = "http://127.0.0.1:18080"
-ADMIN_EMAIL = "admin@owu-mobile.local"
+ADMIN_EMAIL = "<your-native-admin-email>"
 PW_FILE = "/opt/owu-mobile/secrets/admin"
 REPORT_PATH = (
-    "/mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui/"
-    "work/fork/captain/model-access-report.md"
+    "<repo-path>/"
+    "<ops-dir>/model-access-report.md"
 )
 
 SECRET_KEY_HINTS = ("secret", "password", "token", "cookie", "apikey", "api_key", "authorization")
@@ -257,7 +257,7 @@ def write_report(summary):
     lines.append("")
     lines.append("- 回退到修改前授权：对对应模型再次调用 `POST /api/v1/models/model/access/update`，`access_grants` 填本报告「修改前授权」列表（无本地行的模型传空列表 `[]` 即回到私有/仅 admin 可见）。")
     lines.append("- 删除本次新建的最小本地行（彻底回到改动前状态）：管理员调用 `POST /api/v1/models/model/delete`，body `{\"id\": <模型id>}`；仅对本次新建行的模型执行，勿删既有模型。")
-    lines.append("- 本机另有上一轮（20261226-220007）整库备份：`work/fork/captain/backup/model-visibility-20261226-220007/webui.db.bak`，本次未直改数据库，未产生新的整库快照。")
+    lines.append("- 本机另有上一轮（20261226-220007）整库备份：`<ops-dir>/backup/model-visibility-20261226-220007/webui.db.bak`，本次未直改数据库，未产生新的整库快照。")
     lines.append("")
     lines.append("## 六、逐模型明细（脱敏）")
     lines.append("")

@@ -4,11 +4,11 @@
 - 审计范围：为后续“发布 spin-release 新构建到 WSL `/opt/localgpt-ui`”做只读准备；**未构建、未发布、未重启、未改任何系统文件**（本报告为唯一写入物）。
 - 执行环境：Windows 主机 DESKTOP-J2QV207；WSL 发行版 `OwuMobile`（Running, WSL2，默认 root）；WSL 命令经 `wsl -d OwuMobile -- bash -lc "..."` 调用。
 - 仓库根（Windows，经定位确认）：
-  `C:\Users\lxl\Documents\Codex\2026-12-25\new-chat\mobile-webui\work\fork`
+  `<repo-path>\work\fork`
   - `edge/serve.py`、`edge/test_edge.py`
   - `captain/test-history-load-guard.mjs`、`captain/test-completion-recovery.mjs`
   - `source/spin-release/build`（待发布构建来源）、`source/Local-GPT-UI/build`（现有 stage.sh 脚本当前指向来源）
-  - 报告输出：`work/fork/captain/release-readiness.md`
+  - 报告输出：`<ops-dir>/release-readiness.md`
 
 > 说明：本报告中的判断与建议仅供发布准备参考，不构成唯一行动准则；最终发布动作由真人判断后执行。
 
@@ -117,7 +117,7 @@ systemctl is-active localgpt-ui.service
 | ExecMainStatus | `0` |
 | User（运行时） | `localgpt-ui`（unit 内 `DynamicUser=yes` 的动态用户） |
 | WorkingDirectory | `/opt/localgpt-ui/current` |
-| ExecStart | `/opt/owu-remote/venv/bin/python serve.py --dist /opt/localgpt-ui/current/build --public-origin https://owu-mobile.tail8a0432.ts.net` |
+| ExecStart | `/opt/owu-remote/venv/bin/python serve.py --dist /opt/localgpt-ui/current/build --public-origin https://<your-host>.<your-tailnet>.ts.net` |
 | FragmentPath | `/etc/systemd/system/localgpt-ui.service` |
 | is-active | `active` |
 
@@ -144,7 +144,7 @@ curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:18089/
 
 | # | 检查项 | 运行方式 | 结果（本轮时间点） |
 |---|---|---|---|
-| 1 | `captain/test-history-load-guard.mjs` | `cd work/fork/captain`；`$env:CHAT_SOURCE_ROOT="<fork>\source\spin-release"`；`node --test test-history-load-guard.mjs` | **通过 11/11，exit 0**（node v22.23.2） |
+| 1 | `captain/test-history-load-guard.mjs` | `cd <ops-dir>`；`$env:CHAT_SOURCE_ROOT="<fork>\source\spin-release"`；`node --test test-history-load-guard.mjs` | **通过 11/11，exit 0**（node v22.23.2） |
 | 2 | `captain/test-completion-recovery.mjs` | 同上；`node --test test-completion-recovery.mjs` | 首跑约 14:53：**解析失败**（`SyntaxError: missing ) after argument list`，文件 mtime 14:51:32，疑似另一子智能体正在改写中间态）；14:58 复查 `node --check` 通过并重跑：**通过 18/18，exit 0** |
 | 3 | `edge/test_edge.py` | WSL venv `/opt/owu-remote/venv/bin/python`（aiohttp 3.14.5、yarl 1.25.1、multidict 齐全），经 `/mnt/c/...` 路径只读运行源码 | **通过 85/85，exit 0**；仅用临时回环端口 + 进程内 fake upstream，不接触固定端口与真实服务 |
 | 4 | `options/localModelOptions.test.cjs` | 纯本地 node 离线测试（脚本头注明“不发请求、不跑 build”） | **未执行**（超出本轮指定范围；可离线运行，发布前可补跑 `node options/localModelOptions.test.cjs`） |

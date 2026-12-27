@@ -14,13 +14,13 @@
 | WSL | WSL 2.6.3.0，内核 6.6.87.2；专用发行版 `OwuMobile`（Ubuntu 24.04.5，SHA256 `bb415d824822c4b878125729af451a5d18fb13d1cf5cbed9a7393ad64ac6039e`），位于 `D:\WSL\OwuMobile`，systemd 启用，`/etc/owu-mobile-host` 存在 |
 | 容器工具 | Docker `29.10.2`、Compose `5.8.1`、`age 1.1.1`；`service docker start` 可用 |
 | 锁定镜像 | webui `ghcr.io/open-webui/open-webui@sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076`（镜像 ID 前缀 `49abb55aed2a`）；terminal `ghcr.io/open-webui/open-terminal@sha256:d64b8ad16d09e272d1d4b206eb7c82f6f2b028d3da10416fd542caa5a1ca9a25`（镜像 ID 前缀 `d64b8ad16d09`） |
-| WebUI 运行态 | 容器 `Up (healthy)`，仅绑定 `127.0.0.1:18080->8080`；`/health`=`{"status":true}`，`/api/version`=`0.14.3`；`/api/config`：`onboarding=None`、`features.auth=true`、`enable_signup=false`、`enable_login_form=true`；**管理员 `admin@owu-mobile.local` 已创建**（随机强密码仅存 WSL `/opt/owu-mobile/secrets/admin`，`0400`，不入仓库/聊天/日志） |
+| WebUI 运行态 | 容器 `Up (healthy)`，仅绑定 `127.0.0.1:18080->8080`；`/health`=`{"status":true}`，`/api/version`=`0.14.3`；`/api/config`：`onboarding=None`、`features.auth=true`、`enable_signup=false`、`enable_login_form=true`；**管理员 `<your-native-admin-email>` 已创建**（随机强密码仅存 WSL `/opt/owu-mobile/secrets/admin`，`0400`，不入仓库/聊天/日志） |
 | Terminal 运行态 | 容器 `Up`，`8000/tcp` 仅 Compose 私网；`uid=1000(user) gid=1000`；`open-terminal 0.19.4`、`codex-cli 0.179.0`；`codex login status`=`Not logged in`；`/home/user/.codex/config.toml` 固定 ChatGPT 登录、`on-request` 审批、`workspace-write` 沙箱、`network_access=false` |
 | 沙箱与边界实测 | `scripts/probe.sh` 输出：`boundaries-ok`、`sandbox-ok`、`sandbox-outside-blocked`、`sandbox-home-blocked`、`sandbox-network-blocked`、`/health 200`、webui→terminal 文件列举 `/api/files/list 404`、webui `/health {"status":true}`；无 Docker socket、无宿主目录挂载、`guard.txt`/`~/.codex`/`/etc` 只读、工作区可写（2026-12-25 复审：`probe.sh` 旧写法内层单引号被外层 bash 吞掉，`sandbox-network-blocked` 实为 Python `SyntaxError` 造成的假通过；已改 heredoc 传参并覆盖 3 个端点、断言失败非零退出，复跑输出同上且 exit 0；3 端点实测均为 `PermissionError`） |
 | bwrap 修复 | 自定义 `seccomp/terminal.json`（上游 moby 默认 seccomp SHA256 `3320527d…`，仅新增 `clone/unshare/mount/umount2/pivot_root` 无条件放行；成品 SHA256 `ede37829ec93aebcdda0967064697161796409039156c5263aa9078c9889fecf`）；保持 `privileged=false`、`cap_drop=[ALL]`、`read_only=true`、`user=1000:1000` 等不变；部署备份 `/root/owu-mobile-compose.yaml.before-seccomp` |
 | 服务脚本 | `scripts/service.ps1 stop → start → status` 实测通过；`active-marker=present`、`keepalive=running`；`/usr/local/sbin/owu-mobile-keepalive` 已安装（0755）。2026-12-25 复审后 `start` 追加 keepalive 进程校验，`start`/`status` 复测通过（exit 0，无告警） |
 | 离线模块验证 | 2026-12-25 复审复跑：`python -X utf8 scripts/test_offline.py` → `Ran 17 tests in 0.223s`，`OK`（Python 3.13.16）；`python -B -X utf8 scripts/test_callback.py` → `Ran 8 tests in 2.465s`，`OK`。仅模块验证，不计入 T01–T11 |
-| 本机上线配置（主智能体，2026-12-25） | 管理员 `admin@owu-mobile.local` 已创建（密码仅存 WSL `/opt/owu-mobile/secrets/admin`）；Functions 已安装并启用：`chatgpt_connect_owu`（event，active）、`chatgpt_responses_history`（filter，active，global）；`/openai/config`：`http://127.0.0.1:8080/siwc/v1`、`api_type=responses`、内部 key 64 位；Machine：`owu-terminal`（`http://terminal:8000`，`server_type=terminal`，enabled）。主智能体均在不点击授权弹窗的前提下完成；**未代做 ChatGPT OAuth 与 Codex 登录** |
+| 本机上线配置（主智能体，2026-12-25） | 管理员 `<your-native-admin-email>` 已创建（密码仅存 WSL `/opt/owu-mobile/secrets/admin`）；Functions 已安装并启用：`chatgpt_connect_owu`（event，active）、`chatgpt_responses_history`（filter，active，global）；`/openai/config`：`http://127.0.0.1:8080/siwc/v1`、`api_type=responses`、内部 key 64 位；Machine：`owu-terminal`（`http://terminal:8000`，`server_type=terminal`，enabled）。主智能体均在不点击授权弹窗的前提下完成；**未代做 ChatGPT OAuth 与 Codex 登录** |
 | 连接器当前状态（未授权，预期） | 管理员会话下 `/siwc/admin/status` 200 `{"connected":false,...}`、`/siwc/admin` 为 53241 B 连接器页面；`/siwc/v1/models`（内部 key）503 `ChatGPT is not connected. Open /siwc/admin to sign in.`；无会话直访 `/siwc/admin` 返回 401（复审只读复测）；`/api/v1/models` count=0（无已授权模型） |
 | 兼容性（函数事件名） | Open WebUI 0.14.3 的事件名为 `function.enabling`/`function.disabling`，connector v0.5.0 的 Event 监听旧名 `function.enable_started`/`function.disable_started`；因此启用/停用 Functions 后**必须重启 webui**，由 `system.startup.completed` 安装或清理 `/siwc` 路由（已写入 `README.md` §6.4） |
 | remote 远程入口（不计入 T01–T11） | 2026-12-25 已实现并部署（19:45 前已重新部署最新代码、完成 terminal 连接密钥轮换并修复重复凭证 409，见 §十）：`remote/` 网关（WebAuthn/Passkey 反代）+ 部署/运维脚本 + Tailscale 1.106.6。模块验证：gateway 单测 **70 OK**（WSL skip 1 为无 Node 的页面脚本测试，Windows 6 项 OK）、独立黑盒 **122 OK**、隔离自检 **16 PASS**、运维脚本离线 **62 OK**、`remote/scripts/selftest.sh` 5 步全过；WSL 实机 `remote-ctl.sh install` 通过且部署目录与仓库 `diff -qr` 为空，`owu-remote-gateway` = `active`/`enabled`，仅监听 `127.0.0.1:18443`，`healthz` 200 且 `configured=false`（fail-closed：代理/认证 503，双重编码路径 400，封禁路由 404），WebUI 仍 `healthy` 于回环 `18080`。**未完成**：Tailscale 登录（当前 `NeedsLogin`）、Funnel 控制台批准、真实浏览器 Passkey 注册/登录、Funnel 转发头与 WSS 实测；因此远程入口当前未对外可用，不计入整项验收 |
@@ -140,7 +140,7 @@
 | 项目 | 当前差异/缺口 | 影响与处理 |
 |---|---|---|
 | 整体验收 | T01–T11 无一整项通过 | 不能标记首版完成；完成机主初始化/授权后再逐项实跑，不可用离线测试替代 |
-| 管理员与授权 | 管理员已创建（`admin@owu-mobile.local`，密码仅存 `secrets/admin`）；Functions 已安装并启用；`/openai/config`（`api_type=responses`）与 Machine `owu-terminal` 已配置；**ChatGPT OAuth 未授权**（`/siwc/admin/status` connected=false、`/siwc/v1/models` 503）；**Codex CLI `Not logged in`** | 剩余两步只能由机主本人在电脑上点击完成（见 `README.md` 第 3.3/3.5 节与 `HANDOFF.md`）；不改计费、不改消费偏好、不复制官方 App 凭据 |
+| 管理员与授权 | 管理员已创建（`<your-native-admin-email>`，密码仅存 `secrets/admin`）；Functions 已安装并启用；`/openai/config`（`api_type=responses`）与 Machine `owu-terminal` 已配置；**ChatGPT OAuth 未授权**（`/siwc/admin/status` connected=false、`/siwc/v1/models` 503）；**Codex CLI `Not logged in`** | 剩余两步只能由机主本人在电脑上点击完成（见 `README.md` 第 3.3/3.5 节与 `HANDOFF.md`）；不改计费、不改消费偏好、不复制官方 App 凭据 |
 | 外网入口与 MFA | `remote/` 零域名入口（Tailscale Funnel + 自建 WebAuthn/Passkey 网关）已实现并部署，`owu-remote-gateway` active 但 `public_origin` 未配置（fail-closed）；Tailscale 未登录、Passkey 未注册、Funnel 转发头/WSS 未实测；`gateway/nginx.conf.example` 仍为未启用示例 | T07–T09 阻塞；未启用前不得把 `18080` 或 `18443` 直接暴露公网；待机主完成 `remote.ps1 setup`（Tailscale 浏览器登录 + Funnel 批准）与 `remote.ps1 enroll`（Passkey）后按 `docs/mobile.md` 实跑 |
 | 图文与历史导入 | 仅生成样本与离线模块验证；服务内未导入、未上传 | T02、T04、T08 登录后在真实服务复测；`samples/conversations.json` 可做导入预演 |
 | 持久化 | 机制通过（备份/独立还原/重建/启停），但无真实会话/附件可验，生产覆盖恢复未执行 | T06 阻塞；产生真实数据后按 `docs/restore.md` 复测“历史/附件读取”与“需重新授权项” |
@@ -208,7 +208,7 @@
 ```powershell
 # 运行状态与验收探针
 pwsh -NoProfile -File scripts\service.ps1 status
-$env:WSL_UTF8='1'; wsl.exe -d OwuMobile -u root -- bash /mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui/scripts/probe.sh
+$env:WSL_UTF8='1'; wsl.exe -d OwuMobile -u root -- bash <repo-path>/scripts/probe.sh
 
 # 离线 / 回调测试
 python -X utf8 scripts/test_offline.py
@@ -222,7 +222,7 @@ python -B -X utf8 scripts/test_callback.py
 - 复审前基线（17:00 快照）与修复后复测：T01–T11 结论不变（**通过 0 项，失败 0 项，阻塞 11 项**）；离线 17 项、回调 8 项复跑 `OK`；`scripts/probe.sh`（已修网络断言假通过）复跑同输出、exit 0。
 - 隔离配置未改动：`compose.yaml`、`seccomp/terminal.json` 及 `/opt/owu-mobile` 部署副本均未修改；terminal 隔离项与 seccomp 相对 moby 上游的 62 条规则等价性经复审确认。
 - 复审确认并修正：`scripts/probe.sh`、`scripts/pull.sh`、`scripts/service.ps1`、`gateway/nginx.conf.example` 与 README/ACCEPTANCE/docs 中 10 余处与实测不符的文档表述（详见 final-review 第 3、4 节）。
-- **状态提示**：2026-12-25 17:23–17:25 起，主智能体完成了“不需机主点击”的本机上线配置（管理员 `admin@owu-mobile.local`；Functions `chatgpt_connect_owu`/`chatgpt_responses_history`；`/openai/config`；Machine `owu-terminal`；重启 webui 后 `/siwc` 路由就绪）。复核结果：`/api/config` `onboarding=None`、`enable_signup=false`、`enable_login_form=true`；`/siwc/v1/models`（内部 key）503 `ChatGPT is not connected`；`/siwc/admin` 无会话 401；`codex login status` `Not logged in`。**ChatGPT OAuth、Codex 登录、外网 HTTPS+MFA、真机验收仍未完成**；表中 17:00 快照的“管理员尚未创建”等描述仅代表当时状态。
+- **状态提示**：2026-12-25 17:23–17:25 起，主智能体完成了“不需机主点击”的本机上线配置（管理员 `<your-native-admin-email>`；Functions `chatgpt_connect_owu`/`chatgpt_responses_history`；`/openai/config`；Machine `owu-terminal`；重启 webui 后 `/siwc` 路由就绪）。复核结果：`/api/config` `onboarding=None`、`enable_signup=false`、`enable_login_form=true`；`/siwc/v1/models`（内部 key）503 `ChatGPT is not connected`；`/siwc/admin` 无会话 401；`codex login status` `Not logged in`。**ChatGPT OAuth、Codex 登录、外网 HTTPS+MFA、真机验收仍未完成**；表中 17:00 快照的“管理员尚未创建”等描述仅代表当时状态。
 ## 九、2026-12-25 接手复查
 
 接手时 HEAD 为 `f5d4338`，交接文件中提到的三次收尾提交已存在。未改动机主提供的 `CODEX_HANDOFF.md`。按机主最新要求，以下修复只在源码和隔离测试中生效，未升级正在运行的实例。T01–T11 均未新增通过项。

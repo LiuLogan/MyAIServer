@@ -17,7 +17,7 @@ class FakeOpenWebUI:
     def __init__(
         self,
         *,
-        admin_email: str = "admin@owu-mobile.local",
+        admin_email: str = "<your-native-admin-email>",
         admin_password: str = "admin-test-password",
     ):
         self.admin_email = admin_email

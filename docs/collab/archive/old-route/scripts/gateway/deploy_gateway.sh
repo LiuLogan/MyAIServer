@@ -4,8 +4,8 @@
 # Usage: deploy_gateway.sh deploy | deploy_gateway.sh rollback [BACKUP_TS]
 set -euo pipefail
 
-SRC=/mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui/remote/gateway/owu_remote
-SRC_PROV=/mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui/remote/scripts/provision_server.py
+SRC=<repo-path>/remote/gateway/owu_remote
+SRC_PROV=<repo-path>/remote/scripts/provision_server.py
 APP=/opt/owu-remote/app
 PROV=/opt/owu-remote/provision
 ENVFILE=/etc/owu-remote/gateway.env
@@ -64,12 +64,12 @@ PY
 rollback() {
   local ts="${1:-}"
   if [ -z "$ts" ]; then
-    ts=$(ls -1dt /opt/owu-remote/app.captain-backup-* 2>/dev/null | head -1 | sed 's#.*/app.captain-backup-##')
+    ts=$(ls -1dt /opt/owu-remote/app.bak-* 2>/dev/null | head -1 | sed 's#.*/app.bak-##')
   fi
   [ -n "$ts" ] || { echo "no backup found" >&2; exit 1; }
-  local bapp="/opt/owu-remote/app.captain-backup-$ts"
-  local benv="/etc/owu-remote/gateway.env.captain-backup-$ts"
-  local bprov="/opt/owu-remote/provision.captain-backup-$ts"
+  local bapp="/opt/owu-remote/app.bak-$ts"
+  local benv="/etc/owu-remote/gateway.env.bak-$ts"
+  local bprov="/opt/owu-remote/provision.bak-$ts"
   [ -d "$bapp/owu_remote" ] && [ -f "$benv" ] || { echo "backup incomplete: $ts" >&2; exit 1; }
   local tmp="/opt/owu-remote/app.rollback-$ts"
   rm -rf "$tmp"
@@ -111,9 +111,9 @@ if [ "${1:-}" != "deploy" ]; then
 fi
 
 TS=$(date +%Y%m%d-%H%M%S)
-BACKUP_APP=/opt/owu-remote/app.captain-backup-$TS
-BACKUP_ENV=/etc/owu-remote/gateway.env.captain-backup-$TS
-BACKUP_PROV=/opt/owu-remote/provision.captain-backup-$TS
+BACKUP_APP=/opt/owu-remote/app.bak-$TS
+BACKUP_ENV=/etc/owu-remote/gateway.env.bak-$TS
+BACKUP_PROV=/opt/owu-remote/provision.bak-$TS
 STAGE=/opt/owu-remote/app.candidate
 PROV_STAGE=/opt/owu-remote/provision.candidate-$TS
 CAND_ENV=/etc/owu-remote/.gateway.env.candidate-$TS

@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # 发布 spin-release/build 到 /opt/localgpt-ui/releases/<新版本>（剔除 *.map，原子切 current，重启 localgpt-ui.service）
-# 用法：wsl -d OwuMobile -- bash /mnt/c/.../work/fork/captain/release_spin_20261227.sh
+# 用法：wsl -d OwuMobile -- bash /mnt/c/.../<ops-dir>/release_spin_20261227.sh
 set -euo pipefail
 
-WIN_ROOT=/mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui
+WIN_ROOT=<repo-path>
 BUILD_SRC="$WIN_ROOT/work/fork/source/spin-release/build"
 EDGE_SRC="$WIN_ROOT/work/fork/edge/serve.py"
 RELEASES=/opt/localgpt-ui/releases
 CURRENT=/opt/localgpt-ui/current
 ROOT=/opt/localgpt-ui
 SERVICE=localgpt-ui.service
-HOST=owu-mobile.tail8a0432.ts.net
+HOST=<your-host>.<your-tailnet>.ts.net
 PREV_TARGET="$(readlink "$CURRENT")"
 
 echo "== precheck =="

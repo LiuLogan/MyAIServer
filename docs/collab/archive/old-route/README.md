@@ -1,7 +1,7 @@
 # 旧路线（CLI + LocalGPT UI 本地服务器）归档
 
 - 归档时间：2026-12-27
-- 仓库根：`C:\Users\lxl\Documents\Codex\2026-12-25\new-chat\mobile-webui\`
+- 仓库根：`<repo-path>\`
 - 源目录：`work/fork/`（被 `.gitignore` 忽略，不在版本控制内）
 - 配套维护档案：`docs/collab/CLI-MAINTENANCE.md`（拓扑、哈希证据、恢复办法见其 §1/§2/§4/§8）
 
@@ -18,13 +18,13 @@
 |---|---|---|
 | `edge/` | 边缘服务与离线测试 | `work/fork/edge/serve.py`、`work/fork/edge/test_edge.py` |
 | `frontend/spin-release/src/lib/components/chat/` | 已上线前端基线三文件 + 模型选项基线 TS | `work/fork/source/spin-release/src/lib/components/chat/{Chat.svelte,completionRecovery.js,historyLoadGuard.js,localModelOptions.ts}` |
-| `scripts/release/` | 前端发布与部署后验证 | `work/fork/captain/release_spin_20261227.sh`、`work/fork/captain/_postdeploy_verify_20261227.sh` |
+| `scripts/release/` | 前端发布与部署后验证 | `<ops-dir>/release_spin_20261227.sh`、`<ops-dir>/_postdeploy_verify_20261227.sh` |
 | `scripts/edgeops/` | 边缘站点 staging / 停服 / 剔除 map 脚本与说明 | `work/fork/edgeops/{stage.sh,stop.sh,exclude-maps.sh,README.md}` |
 | `scripts/edgecheck/` | 边缘 ↔ 原 18080 上游受控切换 | `work/fork/edgecheck/switch.sh` |
-| `scripts/gateway/` | 网关部署/回滚、只读预检、网关测试入口 | `work/fork/captain/{deploy_gateway.sh,precheck.sh,state_check.sh,run_tests.sh}` |
-| `scripts/model-access/` | 模型公共读授权回放 / 清理脚本 | `work/fork/captain/{apply_model_access.py,_cleanup_luna_access.py}` |
+| `scripts/gateway/` | 网关部署/回滚、只读预检、网关测试入口 | `<ops-dir>/{deploy_gateway.sh,precheck.sh,state_check.sh,run_tests.sh}` |
+| `scripts/model-access/` | 模型公共读授权回放 / 清理脚本 | `<ops-dir>/{apply_model_access.py,_cleanup_luna_access.py}` |
 | `reports/` | 修复/授权/发布就绪/测试结果/风险审查报告 | 见 `manifest.md` 第 20–25 行 |
-| `tests/` | 离线 Node 单测与模型选项测试 | `work/fork/captain/{test-completion-recovery.mjs,test-history-load-guard.mjs}`、`work/fork/options/localModelOptions.test.cjs` |
+| `tests/` | 离线 Node 单测与模型选项测试 | `<ops-dir>/{test-completion-recovery.mjs,test-history-load-guard.mjs}`、`work/fork/options/localModelOptions.test.cjs` |
 | `local-gpt-ui/` | **另一子代理负责**的 Local-GPT-UI 未上线草稿归档；本目录不读取、不改动 | `work/fork/source/Local-GPT-UI/` |
 
 逐文件原路径 → 归档路径 → SHA256 前 16 位 → 大小，见 [`manifest.md`](./manifest.md)；完整 SHA256 见 [`MANIFEST.sha256`](./MANIFEST.sha256)。
@@ -60,7 +60,7 @@
 | `node_modules/`、前端 `build/` | 体积大、可由源码重建；现网部署 build 已在 `/opt/localgpt-ui/current/build` |
 | `*.map`（source map） | 发布时已剔除；含 `sourcesContent`，会暴露前端完整源码 |
 | 日志：`*.log`（含 `spin-build-20261227.log`、`build-*.log`）、`bridge/*.log`、`*.pid`、`answer/progress/status.txt` 等过程文本 | 运行/排障过程记录，恢复复现不需要；部分日志体积大 |
-| 备份目录：`work/fork/captain/backup/`（含整库 `webui.db.bak`）、`/opt/owu-remote/*.captain-backup-*` | 备份与数据库快照，属敏感数据，不在源码归档范围 |
+| 备份目录：`<ops-dir>/backup/`（含整库 `webui.db.bak`）、`/opt/owu-remote/*.bak-*` | 备份与数据库快照，属敏感数据，不在源码归档范围 |
 | 密钥/环境/数据库/聊天/浏览器资料：`*.env`、`secrets/`、`webui.db*`、聊天记录、浏览器 profile | 敏感凭据与用户数据，禁止入库 |
 | 新路线 remote-browser-lab（18081/18082）相关一切 | 与旧路线无关，本路线禁止操作 |
 | `work/` 顶层 `probe-*`、`shell/`、`remote/devapp`、`devcli/devqa/devui/...` 等开发/探针目录 | 一次性现场探针与开发树，非恢复旧路线所必需 |
@@ -74,7 +74,7 @@
 > 以下均为离线复核场景；真机、真实模型、Funnel/WS 验收不在本归档覆盖范围。恢复前必须由真人复核。
 
 1. **放回前端三文件**：把 `frontend/spin-release/src/lib/components/chat/` 下 `Chat.svelte`、`completionRecovery.js`、`historyLoadGuard.js` 按同相对路径放回 `spin-release` 源码树对应目录。
-2. **Node 离线单测**（Node v20；在 `work/fork/captain` 源码树内）：
+2. **Node 离线单测**（Node v20；在 `<ops-dir>` 源码树内）：
    ```powershell
    $env:CHAT_SOURCE_ROOT = "<repo>/work/fork/source/spin-release"
    node --test test-completion-recovery.mjs   # 归档副本 tests/test-completion-recovery.mjs

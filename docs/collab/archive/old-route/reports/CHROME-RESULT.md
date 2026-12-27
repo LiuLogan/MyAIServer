@@ -6,7 +6,7 @@
 - **已在 `source/spin-release` 具备并验证最小修复**：`setDefaults()` 对 tools/functions/skills 的请求全部改用 `loadWithTimeout()` 捕获异常/超时，不向 `loadChat` 抛出；命中普通用户 `/api/v1/functions/` 404 后主区继续渲染并结束 loading，不再只靠超时兜底。
 
 ## Chrome 现场证据（已脱敏）
-- 已通过 `omni_device_use` 绑定用户当前 Chrome 并仅检查目标故障标签页（`owu-mobile.tail8a0432.ts.net/c/<redacted>`）；未查看其他标签、凭据、Cookie、令牌或消息正文；未刷新、未点击历史、未重发消息、未调用模型。
+- 已通过 `omni_device_use` 绑定用户当前 Chrome 并仅检查目标故障标签页（`<your-host>.<your-tailnet>.ts.net/c/<redacted>`）；未查看其他标签、凭据、Cookie、令牌或消息正文；未刷新、未点击历史、未重发消息、未调用模型。
 - 页面现象：主聊天区域只有 Spinner，AX 主面板为空；statusbar 为“正在加载……”，无草稿输入框。
 - DevTools Console 关键记录：
   1. `Failed to load resource: ... 404` → `/api/v1/functions/`（两次）

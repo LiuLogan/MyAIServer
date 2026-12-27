@@ -101,13 +101,13 @@
 
 本节开始时（17:00 基线）状态为"管理员未创建、连接器未安装"。17:23–17:25 观测到 `onboarding` 由 true 变为 null、`/opt/owu-mobile/secrets/admin` 出现、`/siwc/admin` 返回 401、`siwc-connect/` 出现、webui 重启；经主智能体确认，这是其完成的**不需机主点击**的本机上线配置：
 
-1. 创建 Open WebUI 首个管理员 `admin@owu-mobile.local`（随机强密码仅存 WSL `/opt/owu-mobile/secrets/admin`，`0400`，不进仓库/聊天/日志）；
+1. 创建 Open WebUI 首个管理员 `<your-native-admin-email>`（随机强密码仅存 WSL `/opt/owu-mobile/secrets/admin`，`0400`，不进仓库/聊天/日志）；
 2. 通过 `/api/v1/functions` 安装并启用 `chatgpt_connect_owu`（event，active）与 `chatgpt_responses_history`（filter，active，global）；
 3. `/openai/config` 已设 `http://127.0.0.1:8080/siwc/v1`、`api_type=responses`、内部 key 长度 64；
 4. `/api/v1/configs/machines` 已验证并保存 `owu-terminal`（`http://terminal:8000`，`server_type=terminal`，enabled）；
 5. 兼容性实测：Open WebUI 0.14.3 的事件名为 `function.enabling` / `function.disabling`，而 connector v0.5.0 Event 监听旧名 `function.enable_started` / `function.disable_started`；因此启停函数后需**重启 webui**，由 `system.startup.completed` 安装或清理 `/siwc` 路由。重启后实测：`/siwc/admin/status` 200 `{"connected":false,...}`、`/siwc/admin` 为 53241 B 连接器页面、`/siwc/v1/models`（内部 key）503 `ChatGPT is not connected. Open /siwc/admin to sign in.`、`/api/config` `onboarding=None` / `enable_signup=False` / `enable_login_form=True`、`/api/v1/models` count=0。
 
-主控只读复核（不依赖会话 cookie 的部分）：`/api/config` 为 `onboarding=None, enable_signup=false, enable_login_form=true`；`/siwc/v1/models`（内部 key）503 且 body 同上；无会话直访 `/siwc/admin` 与 `/siwc/admin/status` 返回 401；`secrets/admin` 为 `-r-------- root root 34B`；`codex login status` = `Not logged in`；只读 SQL 看到 `user` 1 行（`admin@owu-mobile.local`, admin）、`function` 2 行（`chatgpt_connect_owu` event active=1，`chatgpt_responses_history` filter active=1 global=1）。
+主控只读复核（不依赖会话 cookie 的部分）：`/api/config` 为 `onboarding=None, enable_signup=false, enable_login_form=true`；`/siwc/v1/models`（内部 key）503 且 body 同上；无会话直访 `/siwc/admin` 与 `/siwc/admin/status` 返回 401；`secrets/admin` 为 `-r-------- root root 34B`；`codex login status` = `Not logged in`；只读 SQL 看到 `user` 1 行（`<your-native-admin-email>`, admin）、`function` 2 行（`chatgpt_connect_owu` event active=1，`chatgpt_responses_history` filter active=1 global=1）。
 
 **仍未完成（保持阻塞，不写成通过）**：ChatGPT OAuth 授权（故 `/siwc/admin/status` 的 `connected=false`、`/siwc/v1/models` 503、`/api/v1/models` count=0 均为未授权预期）、授权后 `/siwc/admin` 勾选模型、Codex device-auth 登录、外网 HTTPS+MFA 网关（无可用域名/获准网关）、安卓真机与流量测量。本轮**没有**发出任何模型请求、**没有**验证 GPT/Codex 真实连通性，T01–T11 维持"通过 0 / 失败 0 / 阻塞 11"。
 

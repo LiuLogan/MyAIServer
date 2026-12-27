@@ -21,7 +21,7 @@ OwuMobile 是个人自托管的手机/电脑访问 GPT 与 Codex 的服务：Ope
 
 ```text
 手机/电脑浏览器
-  └─ HTTPS https://owu-mobile.tail8a0432.ts.net（Tailscale Funnel，tailscaled:443）
+  └─ HTTPS https://<your-host>.<your-tailnet>.ts.net（Tailscale Funnel，tailscaled:443）
       └─ 127.0.0.1:18443 owu-remote-gateway.service（邀请码模式，remote/gateway/owu_remote/）
           └─ 127.0.0.1:18089 localgpt-ui.service 边缘服务（work/fork/edge/serve.py）
               ├─ 静态：/opt/localgpt-ui/current/build（LocalGPT UI / SvelteKit）

@@ -6,7 +6,7 @@
 >
 > ```
 > 浏览器
->   └─ HTTPS https://owu-mobile.tail8a0432.ts.net（Tailscale Funnel，WSL tailscaled:443）
+>   └─ HTTPS https://<your-host>.<your-tailnet>.ts.net（Tailscale Funnel，WSL tailscaled:443）
 >       └─ 127.0.0.1:18443 owu-remote-gateway.service（邀请码模式；代码 remote/gateway/owu_remote/）
 >           └─ 127.0.0.1:18089 localgpt-ui.service 边缘服务（work/fork/edge/serve.py）
 >               ├─ 静态 /opt/localgpt-ui/current/build（LocalGPT UI / SvelteKit；发布在 /opt/localgpt-ui/releases/，最新 v0.14.3-20261227T071136Z-093d52a0）

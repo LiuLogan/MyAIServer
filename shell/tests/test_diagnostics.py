@@ -141,7 +141,7 @@ def make_ctx(fake: FakeDeps, **overrides) -> ProbeContext:
         data_dir=fake.tmp,
         webui_url="http://127.0.0.1:18080",
         remote_url="http://127.0.0.1:18443",
-        admin_email="admin@owu-mobile.local",
+        admin_email="<your-native-admin-email>",
         admin_password="admin-pw-secret",
         codex_auth_path=str(fake.tmp / "auth.json"),
         http_call=fake.http,

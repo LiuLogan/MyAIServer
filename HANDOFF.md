@@ -4,7 +4,7 @@
 
 ## 0. 一分钟状态自查（只读，不暴露任何密钥）
 
-在 `C:\Users\lxl\Documents\Codex\2026-12-25\new-chat\mobile-webui` 下打开 PowerShell 7：
+在 `<repo-path>` 下打开 PowerShell 7：
 
 ```powershell
 pwsh -NoProfile -File scripts\service.ps1 status
@@ -15,14 +15,14 @@ wsl.exe -d OwuMobile -u root -- bash -lc "curl -s http://127.0.0.1:18080/api/con
 
 当前应看到：`terminal Up 8000/tcp`、`webui Up (healthy) 127.0.0.1:18080->8080/tcp`、`health.status=True`、`active-marker=present keepalive=running`；`codex login status` = `Not logged in`；`onboarding=None signup=False login_form=True`。
 
-> 完整探针（只读 + 自清理）：`$env:WSL_UTF8='1'; wsl.exe -d OwuMobile -u root -- bash /mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui/scripts/probe.sh`，应 exit 0 并看到 `boundaries-ok`、`sandbox-ok`、`sandbox-outside-blocked`、`sandbox-home-blocked`、`sandbox-network-blocked`、`/health 200`、`/api/files/list 404`、`{"status":true}`。
+> 完整探针（只读 + 自清理）：`$env:WSL_UTF8='1'; wsl.exe -d OwuMobile -u root -- bash <repo-path>/scripts/probe.sh`，应 exit 0 并看到 `boundaries-ok`、`sandbox-ok`、`sandbox-outside-blocked`、`sandbox-home-blocked`、`sandbox-network-blocked`、`/health 200`、`/api/files/list 404`、`{"status":true}`。
 
 ## 1. 上线与体验（现在能做什么、不能做什么）
 
 | 项 | 现状 |
 |---|---|
 | **本机入口** | 这台 Windows 电脑的浏览器打开 **http://127.0.0.1:18080**（只监听本机回环；其他设备/手机当前不可达） |
-| 管理员账号 | `admin@owu-mobile.local`；随机强密码**只在 WSL `/opt/owu-mobile/secrets/admin`（`0400`）**。需要时你在 WSL 终端里自己看：`wsl.exe -d OwuMobile -u root -- cat /opt/owu-mobile/secrets/admin`——**不要贴进聊天/截图/日志** |
+| 管理员账号 | `<your-native-admin-email>`；随机强密码**只在 WSL `/opt/owu-mobile/secrets/admin`（`0400`）**。需要时你在 WSL 终端里自己看：`wsl.exe -d OwuMobile -u root -- cat /opt/owu-mobile/secrets/admin`——**不要贴进聊天/截图/日志** |
 | 现在就能体验 | 登录管理界面；`/siwc/admin` 可打开（显示未连接）；Codex 沙箱与工作区（隔离/断网探测通过）；`service.ps1 start/stop/status`；备份/恢复脚本；`probe.sh` |
 | 还不能体验 | GPT 对话（ChatGPT OAuth 未授权，`/siwc/v1/models` 返回 503，属预期）；`codex/` 模型（Codex 未登录）；历史导入/附件/真机/流量（T02/T04/T07–T10 未测） |
 | **外网/手机入口** | **已部署，待机主授权**：`remote/` 模块 = Tailscale Funnel（HTTPS 443）→ 本机 `127.0.0.1:18443` WebAuthn/Passkey 网关 → `127.0.0.1:18080` Open WebUI。WSL 内 `owu-remote-gateway` 已 `active`/`enabled`，但 `public_origin` 未配置（fail-closed：除 `healthz` 外全部 503），**当前对外不可达**；未直接暴露 18080。完成 §2 第 4 项后入口为 `https://owu-mobile.<tailnet>.ts.net/`（`<tailnet>` 由脚本打印）。详见 [`remote/README.md`](remote/README.md) |
@@ -32,7 +32,7 @@ wsl.exe -d OwuMobile -u root -- bash -lc "curl -s http://127.0.0.1:18080/api/con
 
 | # | 做什么 | 为什么必须你本人 | 成功标志 |
 |---|---|---|---|
-| 1 | **ChatGPT 官方授权**：先在 PowerShell 开一个窗口运行 `cd C:\Users\lxl\Documents\Codex\2026-12-25\new-chat\mobile-webui` → `python scripts\callback.py`（只监听 `127.0.0.1:1455`，600 秒超时，成功/超时自动退出）；保持窗口开着，浏览器用管理员登录 http://127.0.0.1:18080 后打开 http://127.0.0.1:18080/siwc/admin → 点 **Continue with ChatGPT** → 完成 OpenAI 登录与同意 | 涉及你的 OpenAI 账号登录、同意与可能出现的验证码 | 页面显示已连接；`callback.py` 自动退出；`/siwc/admin/status` 的 `connected` 变 true |
+| 1 | **ChatGPT 官方授权**：先在 PowerShell 开一个窗口运行 `cd <repo-path>` → `python scripts\callback.py`（只监听 `127.0.0.1:1455`，600 秒超时，成功/超时自动退出）；保持窗口开着，浏览器用管理员登录 http://127.0.0.1:18080 后打开 http://127.0.0.1:18080/siwc/admin → 点 **Continue with ChatGPT** → 完成 OpenAI 登录与同意 | 涉及你的 OpenAI 账号登录、同意与可能出现的验证码 | 页面显示已连接；`callback.py` 自动退出；`/siwc/admin/status` 的 `connected` 变 true |
 | 1b | 授权时/授权后到 ChatGPT 用量或设置页确认 **“额外积分消费（additional credits）”处于关闭**（`/siwc/admin` 有用量入口） | 账号消费偏好只能你本人决定；助手不代改、不购买积分 | 确认为关闭；若与预期不符先停下并记录 |
 | 2 | 授权成功后回到 `/siwc/admin` **勾选要暴露的模型** → Save changes；刷新 http://127.0.0.1:18080 ，模型选择器应出现 `ChatGPT/...`（必要时访问 `/api/models?refresh=true` 后再刷新） | 暴露哪些模型由你决定 | `/siwc/v1/models` 不再 503；`/api/v1/models` 出现模型 |
 | 3 | **Codex device-auth 登录**：`wsl.exe -d OwuMobile -u root -- bash -lc "cd /opt/owu-mobile && docker compose exec terminal codex login --device-auth"`，在浏览器打开它给的链接并输入一次性设备码（由你本人操作；不要把设备码/授权码发到聊天） | 账号登录和设备码必须你本人 | `codex login status` 显示 ChatGPT 登录（而不是 API key） |
@@ -73,7 +73,7 @@ wsl.exe -d OwuMobile -u root -- bash -lc "curl -s http://127.0.0.1:18080/api/con
 |---|---|
 | WebUI 0.14.3 @ `127.0.0.1:18080`（healthy） | 已就绪 |
 | terminal（open-terminal 0.19.4 / codex-cli 0.179.0）；seccomp 沙箱隔离 + 断网 | 已就绪（复测通过） |
-| 管理员 `admin@owu-mobile.local`（密码仅 WSL `/opt/owu-mobile/secrets/admin`，0400） | 已就绪 |
+| 管理员 `<your-native-admin-email>`（密码仅 WSL `/opt/owu-mobile/secrets/admin`，0400） | 已就绪 |
 | Functions `chatgpt_connect_owu`（event, active）+ `chatgpt_responses_history`（filter, active, global） | 已就绪 |
 | `/openai/config` → `http://127.0.0.1:8080/siwc/v1`、`api_type=responses`（内部 key 64 位） | 已就绪 |
 | Machine `owu-terminal` → `http://terminal:8000` | 已就绪（已验证保存） |

@@ -1,7 +1,7 @@
 # completionRecovery 流式结束补拉对账缺陷修复报告
 
 日期：2026-12-27
-范围：`work/fork/source/spin-release` 与 `work/fork/source/Local-GPT-UI` 两份同源前端；控制器单测 `work/fork/captain/test-completion-recovery.mjs`。
+范围：`work/fork/source/spin-release` 与 `work/fork/source/Local-GPT-UI` 两份同源前端；控制器单测 `<ops-dir>/test-completion-recovery.mjs`。
 未做：后端/网关/无关模块改动、git commit/push、部署、外网/真实模型访问、全量 build。
 
 ## 1. 改动摘要（按文件）
@@ -44,8 +44,8 @@
 
 ### 命令（PowerShell，`node v22.23.2`）
 ```
-cd C:\Users\lxl\Documents\Codex\2026-12-25\new-chat\mobile-webui\work\fork\captain
-$env:CHAT_SOURCE_ROOT = "C:\Users\lxl\Documents\Codex\2026-12-25\new-chat\mobile-webui\work\fork\source\spin-release"
+cd <repo-path>\<ops-dir>
+$env:CHAT_SOURCE_ROOT = "<repo-path>\work\fork\source\spin-release"
 node --test test-completion-recovery.mjs
 node --test test-history-load-guard.mjs
 ```

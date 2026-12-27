@@ -16,15 +16,15 @@ import urllib.parse
 from datetime import datetime, timezone, timedelta
 
 BASE = "http://127.0.0.1:18080"
-ADMIN_EMAIL = "admin@owu-mobile.local"
+ADMIN_EMAIL = "<your-native-admin-email>"
 PW_FILE = "/opt/owu-mobile/secrets/admin"
 TARGET_ID = "gpt-5.6-luna"
 STALE_PRINCIPAL = "b6b687a8-0fe9-49ae-9fb8-b8d59d767dcb"
 TARGET_SOURCE = "chatgpt-connect"
 WILDCARD = {"principal_type": "user", "principal_id": "*", "permission": "read"}
 REPORT_PATH = (
-    "/mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui/"
-    "work/fork/captain/model-access-cleanup-report.md"
+    "<repo-path>/"
+    "<ops-dir>/model-access-cleanup-report.md"
 )
 
 SECRET_KEY_HINTS = ("secret", "password", "token", "cookie", "apikey", "api_key", "authorization")

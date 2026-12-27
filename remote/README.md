@@ -272,7 +272,7 @@ pwsh -NoProfile -File remote\scripts\remote.ps1 <action> [参数]
 
 ```
 手机 / 电脑浏览器（纯浏览器，无 App）
-  └─ HTTPS https://owu-mobile.tail8a0432.ts.net（Tailscale Funnel，WSL tailscaled:443）
+  └─ HTTPS https://<your-host>.<your-tailnet>.ts.net（Tailscale Funnel，WSL tailscaled:443）
       └─ 127.0.0.1:18443  owu-remote-gateway.service（owu_remote，邀请码模式）
           └─ 127.0.0.1:18089  localgpt-ui.service 边缘服务（work/fork/edge/serve.py）
               ├─ 静态站：/opt/localgpt-ui/current/build（LocalGPT UI / SvelteKit）

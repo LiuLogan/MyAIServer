@@ -1,6 +1,6 @@
 > **⚠️ 历史薄壳路线记录（事实来源见 [CLI-MAINTENANCE.md](collab/CLI-MAINTENANCE.md)）**
 >
-> 本文件属**历史薄壳路线记录**；现网已改为 LocalGPT UI + 网关路线：HTTPS `owu-mobile.tail8a0432.ts.net` → 18443 邀请码网关 `owu-remote-gateway` → 18089 `localgpt-ui` 边缘 → 18080 Open WebUI；18081/18082 属新路线 remote-browser-lab，禁止动。
+> 本文件属**历史薄壳路线记录**；现网已改为 LocalGPT UI + 网关路线：HTTPS `<your-host>.<your-tailnet>.ts.net` → 18443 邀请码网关 `owu-remote-gateway` → 18089 `localgpt-ui` 边缘 → 18080 Open WebUI；18081/18082 属新路线 remote-browser-lab，禁止动。
 >
 > 现网事实、发布/回滚与维护记录以 [`docs/collab/CLI-MAINTENANCE.md`](collab/CLI-MAINTENANCE.md) 为准；本文件条目仅作历史存档，不作为当前需求或开工依据。
 
@@ -487,7 +487,7 @@
   3. 薄壳 completion 改用服务端 admin token 生成、保存/读取仍用用户 token —— 触碰 T-003 草案「必须引入管理员 token 读写正文时停止」的停手条件，需明确授权。
   在用户拍板前，T-003/T-004 的发送/流式/停止真机回环标 blocked；离线假上游 + 前端 mock e2e 已覆盖。不伪造可用能力。
 - **其它环境阻塞**：终端 API（`terminal:8000`）仅在 compose 私网、宿主机不可直连 → OWU-010/011 会话执行标 blocked（targets 探测/页面/不静默回退已实现）；云电脑节点未部署 → OWU-011 云端目标 disabled；本机 Codex 落在容器卷内未登录（宿主机 `~/.codex/auth.json` 有登录态，供 OWU-008）。
-- **OWU-001**：原版 Open WebUI 侧栏路由补丁在 `frontend-patch/`（未跟踪、未提交、仅 docker cp 注入运行容器）——运行态回归 19/19 PASS、t7 watchdog PASS，但交付 blocked（容器重建/升级会丢失）；薄壳自身 `#chat=` 路由由前端 e2e 覆盖并单独记录，不计入原版修复。报告：`C:\Users\lxl\Doubao\chats\2026-12-25\new-chat-67\openwebui-route-fix-report.md`。
+- **OWU-001**：原版 Open WebUI 侧栏路由补丁在 `frontend-patch/`（未跟踪、未提交、仅 docker cp 注入运行容器）——运行态回归 19/19 PASS、t7 watchdog PASS，但交付 blocked（容器重建/升级会丢失）；薄壳自身 `#chat=` 路由由前端 e2e 覆盖并单独记录，不计入原版修复。报告：`<home>\Doubao\chats\2026-12-25\new-chat-67\openwebui-route-fix-report.md`。
 - **逐条对照**：
 
 | Issue | 本轮结果 | 主要证据 / 备注 |
@@ -499,7 +499,7 @@
 | OWU-005 | 完成（薄壳，真机回环待 completion） | 无点赞/点踩、复制可用；消息编辑/删除已接通（`POST/DELETE /api/chats/{id}/messages/{message_id}` + 前端行内编辑/两步确认删除 + e2e）；重新生成暂缓（后端无路由，保留降级提示） |
 | OWU-006 | 完成（离线+e2e） | 折叠入口“思考了 Xs”、无 summary 不显示、分层；真机 reasoning 字段待 completion 闭环 |
 | OWU-007 | 完成（离线+e2e） | 文件卡片 + `/api/files` 上传/下载；真机附件回环待 completion 闭环 |
-| OWU-008 | 完成 | 只读 `C:\Users\lxl\.codex\auth.json`；机主 200/非机主 403；失败显示 `--` |
+| OWU-008 | 完成 | 只读 `<home>\.codex\auth.json`；机主 200/非机主 403；失败显示 `--` |
 | OWU-009 | 完成（薄壳） | 日常仅 对话/模型与思考强度/额度/精简设置；无更新提示/新功能弹窗 |
 | OWU-010 | 部分完成 | 独立 Codex 页 + 目标/目录/任务/状态/停止 UI；真机会话执行 blocked（终端仅私网） |
 | OWU-011 | 部分完成 | targets 探测 + 云/本地切换 + 不静默回退；云节点未部署 disabled；本地会话 blocked |

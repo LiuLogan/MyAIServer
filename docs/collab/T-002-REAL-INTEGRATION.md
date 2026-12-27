@@ -4,15 +4,15 @@
 
 ## 0. 前置
 
-- 本地仓库：`C:\Users\lxl\Documents\Codex\2026-12-25\new-chat\mobile-webui`，已拉取包含 T-002 的 `main`。
-- WSL 内 Open WebUI 运行于 `http://127.0.0.1:18080`（管理员 `admin@owu-mobile.local`），管理员密码文件在 WSL `/opt/owu-mobile/secrets/admin`（0400，禁止 `cat`/回显/入库）。
+- 本地仓库：`<repo-path>`，已拉取包含 T-002 的 `main`。
+- WSL 内 Open WebUI 运行于 `http://127.0.0.1:18080`（管理员 `<your-native-admin-email>`），管理员密码文件在 WSL `/opt/owu-mobile/secrets/admin`（0400，禁止 `cat`/回显/入库）。
 - 薄壳默认只监听 `127.0.0.1:18081`；本清单不涉及公网入口。
 - Python venv 使用 `shell/requirements.txt`（aiohttp 3.14.5）；若实际版本不同，记录在回报里，不改锁定文件除非另行决定。
 
 ## 1. 本地离线复跑
 
 ```powershell
-cd C:\Users\lxl\Documents\Codex\2026-12-25\new-chat\mobile-webui\shell
+cd <repo-path>\shell
 ..\.local\shell-venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 

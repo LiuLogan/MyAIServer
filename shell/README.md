@@ -46,7 +46,7 @@
 | `OWU_SHELL_LISTEN_HOST` | `127.0.0.1` | 薄壳监听地址 |
 | `OWU_SHELL_LISTEN_PORT` | `18081` | 薄壳监听端口 |
 | `OWU_SHELL_DATA_DIR` | 仓库 `.local/shell` | SQLite / secret.key / logs / vault 目录 |
-| `OWU_SHELL_ADMIN_EMAIL` | `admin@owu-mobile.local` | Open WebUI 管理员邮箱 |
+| `OWU_SHELL_ADMIN_EMAIL` | `<your-native-admin-email>` | Open WebUI 管理员邮箱 |
 | `OWU_SHELL_ADMIN_PASSWORD_FILE` | 无 | 读取 Open WebUI 管理员密码的文件（推荐） |
 | `OWU_SHELL_ADMIN_PASSWORD` | 无 | 仅测试用管理员密码（生产请用文件） |
 | `OWU_SHELL_UPSTREAM_TIMEOUT` | `20` | 上游超时秒数 |

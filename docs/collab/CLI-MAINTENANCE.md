@@ -8,7 +8,7 @@
 
 ```
 手机/电脑浏览器
-  └─ HTTPS https://owu-mobile.tail8a0432.ts.net（Tailscale Funnel，WSL tailscaled:443）
+  └─ HTTPS https://<your-host>.<your-tailnet>.ts.net（Tailscale Funnel，WSL tailscaled:443）
       └─ 127.0.0.1:18443 owu-remote-gateway.service（owu_remote，邀请码模式，PID 190）
           └─ 127.0.0.1:18089 localgpt-ui.service 边缘服务（work/fork/edge/serve.py，PID 189）
               ├─ 静态：/opt/localgpt-ui/current/build（LocalGPT UI / SvelteKit）
@@ -20,7 +20,7 @@ owu-remote-provision.service（root）
 ```
 
 - 18081（remote-browser-lab-gateway）与 18082（python3，remote-browser-lab relay）属**新路线**，与旧路线无监听冲突，本路线禁止操作。
-- systemd：`localgpt-ui.service`（User=localgpt-ui，WorkingDirectory=/opt/localgpt-ui/current，ExecStart=`/opt/owu-remote/venv/bin/python serve.py --dist /opt/localgpt-ui/current/build --public-origin https://owu-mobile.tail8a0432.ts.net`，MainPID 189）；`owu-remote-gateway.service`（WorkingDirectory=/opt/owu-remote/app，MainPID 190）；`owu-remote-provision.service`。三者均 active/enabled、NRestarts=0，2026-12-27 12:43:51 JST 启动；内存约 32 MB / 49 MB。
+- systemd：`localgpt-ui.service`（User=localgpt-ui，WorkingDirectory=/opt/localgpt-ui/current，ExecStart=`/opt/owu-remote/venv/bin/python serve.py --dist /opt/localgpt-ui/current/build --public-origin https://<your-host>.<your-tailnet>.ts.net`，MainPID 189）；`owu-remote-gateway.service`（WorkingDirectory=/opt/owu-remote/app，MainPID 190）；`owu-remote-provision.service`。三者均 active/enabled、NRestarts=0，2026-12-27 12:43:51 JST 启动；内存约 32 MB / 49 MB。
 - 容器：`owu_mobile-webui-1`（health=healthy，RestartCount=0，StartedAt=2026-12-27T03:43:54Z）、`owu_mobile-terminal-1`（running，RestartCount=0）；compose 中 `restart: unless-stopped`，terminal 保持 `read_only`、`cap_drop: [ALL]`、定向 seccomp。
 - 监听：18080 docker-proxy、18089 python3(PID 189)、18443 python3(PID 190)、tailscaled 443。
 
@@ -56,12 +56,12 @@ owu-remote-provision.service（root）
 **未归档（有证据）**：
 - 主仓 HEAD `ad7a110`，`git status --short` 显示 14 个已修改 + 20 个未跟踪；已上线的 `remote/gateway/owu_remote/*`、`remote/scripts/provision_server.py`、`owu-remote-provision.service`、`device-invite.ps1`、`remote/tests/test_device_*|test_manage_*|test_provision_server.py` 均未提交（与部署哈希一致）。
 - `.gitignore:29` 忽略 `work/`：`work/fork/edge/serve.py`、`work/fork/source/spin-release/` 的已发布修复（`Chat.svelte` + `completionRecovery.js` + `historyLoadGuard.js`，与 `Local-GPT-UI` 同名文件哈希一致：`772475DBD38D` / `92C1FE1F1F5A` / `5573080AA672`）、发布/回滚/验证脚本都在 `work/` 内。
-- `work/fork/source/Local-GPT-UI` 工作树另有 6 改 + 2 新（模型选择器修订 + 未上线的后端 `builtin.py`/`artifacts.py` 画布工具提示词草稿）；`work/fork/captain/CHROME-RESULT.md` 记录测试过程。`spin-release/build` 含 `.map`（部署时已剔除）。
+- `work/fork/source/Local-GPT-UI` 工作树另有 6 改 + 2 新（模型选择器修订 + 未上线的后端 `builtin.py`/`artifacts.py` 画布工具提示词草稿）；`<ops-dir>/CHROME-RESULT.md` 记录测试过程。`spin-release/build` 含 `.map`（部署时已剔除）。
 - 风险：任何 `git reset --hard/clean`、清理 `work/` 或换机都会丢失生产源码、发布脚本与验证依据；后手无法从仓库复现现网。
 
 **恢复/回滚办法（本轮均未执行）**：
 - 前端/边缘：`/opt/localgpt-ui/current` 为软链，切回 `releases/v0.14.3-20261226T130348Z-e2343d81` 后 `systemctl restart localgpt-ui.service`。
-- 网关存在多组备份：`/opt/owu-remote/app.captain-backup-<ts>`（8 组，最新 `20261226-213817`）、`provision.captain-backup-*`、`/etc/owu-remote/gateway.env.captain-backup-*`；回滚脚本 `work/fork/captain/deploy_gateway.sh rollback <ts>`。
+- 网关存在多组备份：`/opt/owu-remote/app.bak-<ts>`（8 组，最新 `20261226-213817`）、`provision.bak-*`、`/etc/owu-remote/gateway.env.bak-*`；回滚脚本 `<ops-dir>/deploy_gateway.sh rollback <ts>`。
 - 边缘↔原 18080 直连切换：`work/fork/edgecheck/switch.sh rollback|to-localgpt`（改 `/etc/owu-remote/gateway.env` 的 `OWU_REMOTE_UPSTREAM` 并重启网关）。
 - 容器：`/opt/owu-mobile/compose.yaml`（与仓库哈希一致），`restart: unless-stopped`；依赖本机 Codex 登录/ChatGPT Connect，账号问题不由旧路线兜底。
 - 本轮新路线（remote-browser-lab）未触碰。
@@ -74,8 +74,8 @@ owu-remote-provision.service（root）
 命令与实际结果：
 
 ```
-cd work/fork/captain
-$env:CHAT_SOURCE_ROOT = "C:\Users\lxl\Documents\Codex\2026-12-25\new-chat\mobile-webui\work\fork\source\spin-release"
+cd <ops-dir>
+$env:CHAT_SOURCE_ROOT = "<repo-path>\work\fork\source\spin-release"
 node --test test-history-load-guard.mjs
   -> tests 11 / pass 11 / fail 0（约 449ms）
 node --test test-completion-recovery.mjs
@@ -96,7 +96,7 @@ node --test test-completion-recovery.mjs
    - 回归：逐条用 `systemctl show`、`ss -ltnp`、`sha256sum` 对照本文第 1–2 节；仅文档审阅，无需重启。
 3. **[P2] 复核“流式结束对账”28 秒上限（先复现再决定是否修）**
    - 证据：`completionRecovery.js:9` 延迟固定 `[3000,5000,8000,12000]`，`:123` 共 4 次尝试后停止；`:190-195` 服务端未完成（无 `done`）只重新排程；`Chat.svelte:6221-6233` 仅在 POST 成功返回且 `done=false` 时 watch。若新会话事件丢失、模型超过约 28 秒才完成，对账可能提前放弃，界面仍可能停留生成中。属静态证据，未真机复现。
-   - 最小范围：先只在 `work/fork/captain/test-completion-recovery.mjs` 加一条 fake-timer 合成用例（服务端 30s+ 才 done）复现；确认后再最小调整 `completionRecovery.js` 的退避/停止条件（可对齐网关 `OWU_REMOTE_UPSTREAM_TIMEOUT=300`），不碰后端与网关；须先获批。
+   - 最小范围：先只在 `<ops-dir>/test-completion-recovery.mjs` 加一条 fake-timer 合成用例（服务端 30s+ 才 done）复现；确认后再最小调整 `completionRecovery.js` 的退避/停止条件（可对齐网关 `OWU_REMOTE_UPSTREAM_TIMEOUT=300`），不碰后端与网关；须先获批。
    - 回归：该测试先红后绿，原 9 项保持通过；重新构建后核对 `Cblot3lL.js` 等 chunk 哈希一致再发布（本轮不执行）。
 
 ## 7. 本轮边界与待决
@@ -122,7 +122,7 @@ node --test test-completion-recovery.mjs
   5. 多模型兄弟列可恢复：去掉 `currentId===messageId` 硬相等，改按 `collectVisibleBranchIds` 可见分支过滤（`:32-38`；`Chat.svelte:2113-2128,2151,2176-2180`）。
   6. 恢复成功后补齐正常 done 收尾：`meta.response_ended_at`、`chat:finish`、`chatCompletedHandler`（fire-and-forget）、`await processNextInQueue`（`Chat.svelte:2198-2227`）。
   7. 正常 done / `chat:message:error` / `chat:runs:cancel` 后主动 `cancelMessage` 清理 watcher（`Chat.svelte:4891-4894,2526-2534,2482-2489`）。
-- 报告：`work/fork/captain/completion-recovery-fix-report.md`（含旧断言调整理由与风险）。
+- 报告：`<ops-dir>/completion-recovery-fix-report.md`（含旧断言调整理由与风险）。
 
 ### 8.2 模型授权（Open WebUI 管理 API，WSL 127.0.0.1:18080）
 - 调用链：管理员 `POST /api/v1/auths/signin` → `GET /api/v1/models` → 逐模型 `POST /api/v1/models/model/access/update`（body：`{"id","name","access_grants":[{"principal_type":"user","principal_id":"*","permission":"read"}]}`）→ 复核。仅授 `user:*` public read，不授 write、不用 BYPASS_MODEL_ACCESS_CONTROL、不直改 DB、不发真实补全；密码/令牌仅进程内存使用、未落盘。
@@ -130,11 +130,11 @@ node --test test-completion-recovery.mjs
   - 8 个原无本地行/无授权：`gpt-6.3-astra`、`gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6.1-terra`、`gpt-6.1-sol`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna` → 新增 `user/*/read`（端点自动建最小本地行：`base_model_id=null`、`params={}`、默认空 `meta`；连接器字段未变：source=chatgpt-connect、connection_type=external、urlIdx=0）。
   - `gpt-5.6-luna`（ChatGPT/GPT-5.6-Luna）原已有 `user/b6b687a8-0fe9-49ae-9fb8-b8d59d767dcb/read` + `user/*/read`，未重发。
 - 验证：仍 9 个 chatgpt-connect 模型，id/展示名/连接器字段与修改前一致；9 个均含 `{user,*,read}`；无任何 write 授权；未创建/使用真实用户凭据。
-- 回退：POST `access/update` 填报告“修改前授权”（8 个新行传 `[]`）；或 `POST /api/v1/models/model/delete` body `{"id":<id>}` 仅删本次新建 8 行。逐模型摘要与可复跑脚本见 `work/fork/captain/model-access-report.md`、`apply_model_access.py`。
+- 回退：POST `access/update` 填报告“修改前授权”（8 个新行传 `[]`）；或 `POST /api/v1/models/model/delete` body `{"id":<id>}` 仅删本次新建 8 行。逐模型摘要与可复跑脚本见 `<ops-dir>/model-access-report.md`、`apply_model_access.py`。
 
 ### 8.3 构建与发布
 - 构建：spin-release 先 `npm run crypto:verify`（通过），再 `node --max-old-space-size=12288 node_modules/vite/bin/vite.js build`；日志 `work/fork/source/spin-build-20261227.log`（`built in 45m 41s`、`Wrote site to "build"`、`✔ done`，exit 0）。未跑 `pyodide:fetch`（避免外网）。新 build：`index.html` sha256 `1b3e50d3511206c162cefb6d9ddf5cbadb86cfdafd6183939b03259510e7a812`，6172 文件（含 1081 `.map`）。
-- 发布脚本：`work/fork/captain/release_spin_20261227.sh`（`tar --exclude='*.map'` → staging → 校验 map=0 → 沿用 `current/serve.py`（两侧 sha256 `13f80729a74cdc70…` 一致）→ `chmod a+rX,go-w` → 原子切 `current` → `systemctl restart localgpt-ui.service`）；部署后验证脚本 `work/fork/captain/_postdeploy_verify_20261227.sh`。未使用 `edgeops/stage.sh`（其 BUILD_SRC 指向 `Local-GPT-UI/build`，与现网来源不符）。
+- 发布脚本：`<ops-dir>/release_spin_20261227.sh`（`tar --exclude='*.map'` → staging → 校验 map=0 → 沿用 `current/serve.py`（两侧 sha256 `13f80729a74cdc70…` 一致）→ `chmod a+rX,go-w` → 原子切 `current` → `systemctl restart localgpt-ui.service`）；部署后验证脚本 `<ops-dir>/_postdeploy_verify_20261227.sh`。未使用 `edgeops/stage.sh`（其 BUILD_SRC 指向 `Local-GPT-UI/build`，与现网来源不符）。
 - **新版本**：`/opt/localgpt-ui/releases/v0.14.3-20261227T071136Z-093d52a0`（短 hash `093d52a0` = `sha256(sha256sum index.html; sha256sum serve.py)` 前 8 位）。
 - **回滚点**：上一版 `../v0.14.3-20261226T142307Z-97601b0a`（保留未删）；备用 `../v0.14.3-20261226T130348Z-e2343d81`。回滚命令：
   ```
@@ -142,12 +142,12 @@ node --test test-completion-recovery.mjs
   mv -Tf -- /opt/localgpt-ui/.current.new /opt/localgpt-ui/current
   systemctl restart localgpt-ui.service
   ```
-- 部署后证据（实测）：`current -> releases/v0.14.3-20261227T071136Z-093d52a0`；线上 `build/index.html` sha256 `1b3e50d3511206c162cefb6d9ddf5cbadb86cfdafd6183939b03259510e7a812`（=本地 build）；新 chunk `_app/immutable/chunks/DUU4ykdd.js` sha256 `864f80c7f1077ee4347854a3e38a6e67fd24429b1b4148af9441030064954ba0`（本地=线上，含 `queueBusy` 新代码，替换旧 `Cblot3lL.js` `dbb9f53e…`）；线上 build 5091 文件、0 个 `.map`、1002 个 js chunk（与本地剔除 map 后 5091 一致）；release 权限 root:root 755；`localgpt-ui.service` active/running，MainPID 461665，NRestarts=0，User=localgpt-ui，仅监听 `127.0.0.1:18089`；带 `Host: owu-mobile.tail8a0432.ts.net` 的 `/health`、`/`、`/api/config` 均 200（裸回环 403 为 Host 守卫预期）。
+- 部署后证据（实测）：`current -> releases/v0.14.3-20261227T071136Z-093d52a0`；线上 `build/index.html` sha256 `1b3e50d3511206c162cefb6d9ddf5cbadb86cfdafd6183939b03259510e7a812`（=本地 build）；新 chunk `_app/immutable/chunks/DUU4ykdd.js` sha256 `864f80c7f1077ee4347854a3e38a6e67fd24429b1b4148af9441030064954ba0`（本地=线上，含 `queueBusy` 新代码，替换旧 `Cblot3lL.js` `dbb9f53e…`）；线上 build 5091 文件、0 个 `.map`、1002 个 js chunk（与本地剔除 map 后 5091 一致）；release 权限 root:root 755；`localgpt-ui.service` active/running，MainPID 461665，NRestarts=0，User=localgpt-ui，仅监听 `127.0.0.1:18089`；带 `Host: <your-host>.<your-tailnet>.ts.net` 的 `/health`、`/`、`/api/config` 均 200（裸回环 403 为 Host 守卫预期）。
 
 ### 8.4 验证命令与实际结果（2026-12-27）
 ```
-cd work/fork/captain
-$env:CHAT_SOURCE_ROOT = "C:\Users\lxl\Documents\Codex\2026-12-25\new-chat\mobile-webui\work\fork\source\spin-release"
+cd <ops-dir>
+$env:CHAT_SOURCE_ROOT = "<repo-path>\work\fork\source\spin-release"
 node --test test-completion-recovery.mjs   -> # tests 18 / # pass 18 / # fail 0
 node --test test-history-load-guard.mjs    -> # tests 11 / # pass 11 / # fail 0
 node work/fork/options/localModelOptions.test.cjs -> ALL_PASS (8 checks)
@@ -161,7 +161,7 @@ wsl -d OwuMobile -- bash -lc "cd /mnt/c/.../work/fork/edge && /opt/owu-remote/ve
 - 超过 300s 仍未完成的回复：窗口到期后 watcher 有限停止（有界设计取舍）。
 - 普通用户实际选模型对话未用真实账号实测（按约束不建/不用真实用户凭据）；模型列表缓存约 1 分钟，刷新/重登生效。
 - 前端新构建仅验证 chunk/哈希/服务健康，未做浏览器真机验收。
-- 关联报告：`work/fork/captain/completion-recovery-fix-report.md`、`model-access-report.md`、`release-readiness.md`。
+- 关联报告：`<ops-dir>/completion-recovery-fix-report.md`、`model-access-report.md`、`release-readiness.md`。
 
 ## 9. 2026-12-27 第三轮维护（文档同步 / 归档 / 授权清理 / 本地提交）
 
@@ -186,7 +186,7 @@ wsl -d OwuMobile -- bash -lc "cd /mnt/c/.../work/fork/edge && /opt/owu-remote/ve
 
 ### 9.4 模型授权清理（低风险）
 - 管理员 API 移除 `gpt-5.6-luna`（id `b6b687a8-0fe9-49ae-9fb8-b8d59d767dcb`）的旧单用户授权 `user/b6b687a8-…/read`，仅保留 `user/*/read`。
-- 复核 9 个 `chatgpt-connect` 模型：均含 `{user,*,read}`、无 write、id/展示名/source/connection_type/urlIdx 未变。回退 body 与逐模型表见 `work/fork/captain/model-access-cleanup-report.md`。
+- 复核 9 个 `chatgpt-connect` 模型：均含 `{user,*,read}`、无 write、id/展示名/source/connection_type/urlIdx 未变。回退 body 与逐模型表见 `<ops-dir>/model-access-cleanup-report.md`。
 
 ### 9.5 主仓本地提交（不 push，分支 main）
 - 基线 `ad7a110`，本轮 4 个本地 commit：
@@ -195,7 +195,7 @@ wsl -d OwuMobile -- bash -lc "cd /mnt/c/.../work/fork/edge && /opt/owu-remote/ve
   - `a261887` `docs: archive unlaunched Local-GPT-UI draft patch separately from baseline`（2 文件，与上线基线分开）。
   - 本节所在 commit：文档同步（AGENTS.md、README.md、docs/ISSUES.md、docs/architecture/INDEX.md、docs/collab/{STATUS,TODO,CLI-MAINTENANCE,CODEX-REVIEW-STATUS}.md、docs/collab/tasks/CLI-FREEZE.md、remote/README.md）。
 - 未纳入（留在工作树待机主定）：`shell/` 8 项（历史薄壳，无上线证据或部署副本）、`remote/devapp/` 2 项（开发草稿/进度笔记）。
-- 提交前核对：逐条 `git add` 路径、`git diff --cached --name-only` 复核、敏感扫描（triage 报告：无密钥/env/db/日志/浏览器资料）。甄别与分组见 `work/fork/captain/git-triage-20261227.md`。
+- 提交前核对：逐条 `git add` 路径、`git diff --cached --name-only` 复核、敏感扫描（triage 报告：无密钥/env/db/日志/浏览器资料）。甄别与分组见 `<ops-dir>/git-triage-20261227.md`。
 
 ### 9.6 离线回归与健康检查（2026-12-27 复跑，实际结果）
 ```
@@ -206,8 +206,8 @@ WSL work/fork/edge test_edge.py            -> SUMMARY pass=85 fail=0
 ```
 - git：`git diff --cached --name-only` 为空（提交后工作树余 shell/devapp 未纳入项）。
 - WSL（OwuMobile）：`localgpt-ui.service`、`owu-remote-gateway.service`、`owu-remote-provision.service` 均 active；监听 18089（python pid 461665）、18080（docker-proxy pid 790）、18443（python pid 190）；`/opt/localgpt-ui/current` → `releases/v0.14.3-20261227T071136Z-093d52a0`，MainPID 461665，User=localgpt-ui。
-- 健康检查：18089 带 `Host: owu-mobile.tail8a0432.ts.net` 的 `/health` → HTTP 200 `{"status":true}`；裸回环 403 属 Host 守卫预期。未发真实补全、未走 Funnel 全链路。
-- 报告：`work/fork/captain/regression-20261227.md`、`git-triage-20261227.md`。
+- 健康检查：18089 带 `Host: <your-host>.<your-tailnet>.ts.net` 的 `/health` → HTTP 200 `{"status":true}`；裸回环 403 属 Host 守卫预期。未发真实补全、未走 Funnel 全链路。
+- 报告：`<ops-dir>/regression-20261227.md`、`git-triage-20261227.md`。
 
 ### 9.7 待机主决定项
 1. 旧备份/旧 release 是否清理（`/opt/localgpt-ui/releases` 回滚版本、`/opt/owu-remote` 备份目录、DB 备份）——本轮均保留未删。

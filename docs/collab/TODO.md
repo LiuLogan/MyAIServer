@@ -1,6 +1,6 @@
 > **⚠️ 历史薄壳路线记录（事实来源见 [CLI-MAINTENANCE.md](CLI-MAINTENANCE.md)）**
 >
-> 本文件属**历史薄壳路线记录**；现网已改为 LocalGPT UI + 网关路线：HTTPS `owu-mobile.tail8a0432.ts.net` → 18443 邀请码网关 `owu-remote-gateway` → 18089 `localgpt-ui` 边缘 → 18080 Open WebUI；18081/18082 属新路线 remote-browser-lab，禁止动。
+> 本文件属**历史薄壳路线记录**；现网已改为 LocalGPT UI + 网关路线：HTTPS `<your-host>.<your-tailnet>.ts.net` → 18443 邀请码网关 `owu-remote-gateway` → 18089 `localgpt-ui` 边缘 → 18080 Open WebUI；18081/18082 属新路线 remote-browser-lab，禁止动。
 >
 > 现网事实、发布/回滚与维护记录以 [`docs/collab/CLI-MAINTENANCE.md`](CLI-MAINTENANCE.md) 为准；本文件条目仅作历史存档，不作为当前开工依据，不按旧 TODO 开工。
 

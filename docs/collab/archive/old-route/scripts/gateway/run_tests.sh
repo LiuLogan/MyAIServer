@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -u
-ROOT=/mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui
+ROOT=<repo-path>
 export PYTHONPATH="$ROOT/remote/gateway"
 PY=/opt/owu-remote/venv/bin/python
 rc=0

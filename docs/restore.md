@@ -26,7 +26,7 @@
 
 ```powershell
 wsl.exe -d OwuMobile -u root -- bash -lc `
-  "mkdir -p /srv/owu-backups && cd /mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui && bash scripts/backup.sh backup /srv/owu-backups/owu-20261225-1700.age"
+  "mkdir -p /srv/owu-backups && cd <repo-path> && bash scripts/backup.sh backup /srv/owu-backups/owu-20261225-1700.age"
 ```
 
 - `age -p` 会交互式要求输入并确认口令；口令不要与归档放在同一目录、同一台机器的同一备份介质。建议自行保管在密码管理器；忘记口令无法恢复。
@@ -40,7 +40,7 @@ wsl.exe -d OwuMobile -u root -- bash -lc `
 
 ```powershell
 wsl.exe -d OwuMobile -u root -- bash -lc `
-  "cd /mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui && bash scripts/backup.sh restore /srv/owu-backups/owu-20261225-1700.age /srv/owu-restore-check"
+  "cd <repo-path> && bash scripts/backup.sh restore /srv/owu-backups/owu-20261225-1700.age /srv/owu-restore-check"
 ```
 
 要求：归档为绝对路径且存在；目标是绝对路径、尚不存在；父目录存在且可写；目标不能是 `/`、`/opt/owu-mobile` 或 Docker 数据目录（含自定义 `DockerRootDir`）；不需要提前停服务。

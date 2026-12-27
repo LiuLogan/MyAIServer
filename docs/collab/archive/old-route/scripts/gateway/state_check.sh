@@ -12,7 +12,7 @@ ls -l /opt/owu-remote/app/owu_remote | head -20
 echo "=== local healthz ==="
 /opt/owu-remote/venv/bin/python - <<'PY'
 import json, urllib.request, urllib.error
-origin = "https://owu-mobile.tail8a0432.ts.net"
+origin = "https://<your-host>.<your-tailnet>.ts.net"
 host = origin.split("://",1)[1]
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def get(path, accept="text/html"):

@@ -5,7 +5,7 @@ Wants=docker.service
 
 [Service]
 Type=simple
-ExecStart=/opt/owu-remote/venv/bin/python /opt/owu-remote/provision/provision_server.py --listen /run/owu-remote/provision.sock --upstream http://127.0.0.1:18080 --admin-email admin@owu-mobile.local --admin-password-file /opt/owu-mobile/secrets/admin
+ExecStart=/opt/owu-remote/venv/bin/python /opt/owu-remote/provision/provision_server.py --listen /run/owu-remote/provision.sock --upstream http://127.0.0.1:18080 --admin-email <your-native-admin-email> --admin-password-file /opt/owu-mobile/secrets/admin
 User=root
 Group=root
 RuntimeDirectory=owu-remote

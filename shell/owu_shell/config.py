@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 DEFAULT_UPSTREAM = "http://127.0.0.1:18080"
-DEFAULT_ADMIN_EMAIL = "admin@owu-mobile.local"
+DEFAULT_ADMIN_EMAIL = "<your-native-admin-email>"
 DEFAULT_QUOTA_URL = "https://chatgpt.com/backend-api/wham/usage"
 SHELL_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SHELL_DIR.parent

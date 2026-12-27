@@ -88,7 +88,7 @@ class ProbeContext:
     remote_url: str = DEFAULT_REMOTE_URL
     wsl_distro: str = "OwuMobile"
     compose_dir: str = "/opt/owu-mobile"
-    admin_email: str = "admin@owu-mobile.local"
+    admin_email: str = "<your-native-admin-email>"
     admin_password: str | None = None
     codex_auth_path: str = str(Path.home() / ".codex" / "auth.json")
     codex_usage_url: str = "https://chatgpt.com/backend-api/wham/usage"
@@ -177,7 +177,7 @@ def default_context(data_dir: Path | str | None = None) -> ProbeContext:
         data_dir=data_path,
         webui_url=webui_url,
         shell_port=shell_port,
-        admin_email=env.get("OWU_SHELL_ADMIN_EMAIL") or "admin@owu-mobile.local",
+        admin_email=env.get("OWU_SHELL_ADMIN_EMAIL") or "<your-native-admin-email>",
         admin_password=admin_password,
     )
 

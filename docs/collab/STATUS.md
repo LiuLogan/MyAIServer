@@ -7,7 +7,7 @@
 - 更新时间：2026-12-27（UTC+8）
 - 分支 / 代码基线：主仓 HEAD `ad7a110`，14 个已修改 + 20 个未跟踪；已上线的网关/建号/边缘/前端修复与 `work/` 内发布资产均未提交（CLI-MAINTENANCE.md §4；`work/` 被 `.gitignore` 忽略）。
 - 运行/部署状态（CLI-MAINTENANCE.md §1、§8.3）：
-  - 链路：浏览器 HTTPS `https://owu-mobile.tail8a0432.ts.net`（Tailscale Funnel 443）→ `127.0.0.1:18443` owu-remote-gateway.service（邀请码模式，`remote/gateway/owu_remote/`）→ `127.0.0.1:18089` localgpt-ui.service（边缘 `work/fork/edge/serve.py`）→ `127.0.0.1:18080` 容器 `owu_mobile-webui-1`（Open WebUI 0.14.3，healthy）→ 私网 `terminal:8000` `owu_mobile-terminal-1`（running，无宿主端口）。
+  - 链路：浏览器 HTTPS `https://<your-host>.<your-tailnet>.ts.net`（Tailscale Funnel 443）→ `127.0.0.1:18443` owu-remote-gateway.service（邀请码模式，`remote/gateway/owu_remote/`）→ `127.0.0.1:18089` localgpt-ui.service（边缘 `work/fork/edge/serve.py`）→ `127.0.0.1:18080` 容器 `owu_mobile-webui-1`（Open WebUI 0.14.3，healthy）→ 私网 `terminal:8000` `owu_mobile-terminal-1`（running，无宿主端口）。
   - 前端发布：`/opt/localgpt-ui/current/build`，最新 `v0.14.3-20261227T071136Z-093d52a0`；回滚点 `v0.14.3-20261226T142307Z-97601b0a`（备用 `130348Z-e2343d81`）。
   - 建号与管理：`owu-remote-provision.service` active；管理入口 `/__owu_remote/manage`（管理员 Passkey）。
   - `18081`/`18082` 属新路线 remote-browser-lab，**禁止操作**，不在本路线状态内。
@@ -40,7 +40,7 @@
 - 历史阻塞（存档）：
   1. ~~completion 访问控制（T-009 单模型试点待批准）~~：**已由 2026-12-27 模型授权落地解决**——9 个 chatgpt-connect 模型开放 `user:*` read（见上方“模型授权”与 CLI-MAINTENANCE.md §8.2）。
   2. Open Terminal API 仅在 compose 私网（宿主机 `127.0.0.1:8000` 不通）→ OWU-010/011 会话执行 blocked；云电脑节点未部署 → 云端目标 `disabled`（不误报红、不回退）。此条对现网仍成立。
-  3. OWU-001 原版补丁在 `frontend-patch/` 未跟踪、未提交、仅 `docker cp` 注入运行容器 → 运行态回归 19/19 PASS，但交付 blocked；报告 `C:\Users\lxl\Doubao\chats\2026-12-25\new-chat-67\openwebui-route-fix-report.md`。（shell 路线遗留）
+  3. OWU-001 原版补丁在 `frontend-patch/` 未跟踪、未提交、仅 `docker cp` 注入运行容器 → 运行态回归 19/19 PASS，但交付 blocked；报告 `<home>\Doubao\chats\2026-12-25\new-chat-67\openwebui-route-fix-report.md`。（shell 路线遗留）
   4. OWU-013 登录合并 A/B 方案待用户确认；当时只落独立 vault 模块，未替换现有登录。（shell 路线遗留）
 - 历史下一步（存档）：
   1. ~~机主批准 T-009 单模型试点~~：已转为 9 模型 `user:*` read 公开授权（见上）。

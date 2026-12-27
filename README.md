@@ -1,27 +1,17 @@
 # OwuMobile：手机浏览器访问 GPT 与 Codex
 
-> ## 现网入口与事实来源（2026-12-27 核对，先读）
+> ## 朋友分享包（先读）
 >
-> **唯一事实来源：[`docs/collab/CLI-MAINTENANCE.md`](docs/collab/CLI-MAINTENANCE.md)**（第 1 节现网拓扑、第 2 节源码/部署副本、第 3 节链路、第 4 节风险与回滚、第 8 节 2026-12-27 发布/修复/授权记录）。
+> 本仓库是朋友分享分支 `share/manage-decouple`：基于基线提交 `0ab215b`，包含管理员页与普通用户登录共存的行为修复、脱敏处理与分享文档。
 >
-> **现网真实拓扑**：
+> - 给朋友 AI 的部署施工图 + 验收标准：[`docs/share/DEPLOY-FOR-AI.md`](docs/share/DEPLOY-FOR-AI.md)
+> - 使用说明：[`docs/share/USER-GUIDE.md`](docs/share/USER-GUIDE.md)
+> - 前端成果说明与校验：[`docs/share/FRONTEND.md`](docs/share/FRONTEND.md)
+> - 网关 env 模板：[`docs/share/gateway.env.example`](docs/share/gateway.env.example)
+> - 验收脚本：[`docs/share/verify-share.sh`](docs/share/verify-share.sh)
+> - 交付清单与校验值：[`docs/share/DELIVERABLES.md`](docs/share/DELIVERABLES.md)
 >
-> ```
-> 手机/电脑浏览器
->   └─ HTTPS https://owu-mobile.tail8a0432.ts.net（Tailscale Funnel，WSL tailscaled:443）
->       └─ 127.0.0.1:18443 owu-remote-gateway.service（邀请码模式；remote/gateway/owu_remote/）
->           └─ 127.0.0.1:18089 localgpt-ui.service 边缘服务（work/fork/edge/serve.py）
->               ├─ 静态 /opt/localgpt-ui/current/build（LocalGPT UI / SvelteKit；/opt/localgpt-ui/releases/，最新 v0.14.3-20261227T071136Z-093d52a0）
->               └─ 反向代理
->                   └─ 127.0.0.1:18080 Open WebUI 0.14.3 容器 owu_mobile-webui-1
->                       └─ 容器网 terminal:8000 Codex CLI 容器 owu_mobile-terminal-1
-> ```
->
-> - 浏览器/公网入口是 **18443 邀请码网关 → 18089 localgpt-ui 边缘 → 18080 Open WebUI**；`18080` 是后端回环端口，**不是**可直接对外访问的入口。
-> - **18081 / 18082 属新路线 remote-browser-lab**，与本旧路线无关：禁止操作，也不要写成旧路线组件。
-> - 现网管理入口：`/__owu_remote/manage`（管理员 Passkey，绑定 credential prefix）；建号由 root 的 `owu-remote-provision.service`（Unix socket）提供。
-> - 模型授权：9 个 `chatgpt-connect` 模型已对 `user:*` 开放 read。
-> - 下文保留了 2026-12-25/26 首版上线时的初始化与排障记录；其中把 `18080` 直连、shell `18081` 当作入口，以及把网关写成 WebAuthn/Passkey、fail-closed 未对外可用的描述，均为**历史/已过时**，请勿当作现网状态。完整历史档案、恢复/回滚办法见 [`docs/collab/CLI-MAINTENANCE.md`](docs/collab/CLI-MAINTENANCE.md)。
+> 下文是项目在基线时期的历史记录，部分端口与流程描述已过时；部署请以 `docs/share/` 下的文档为准。
 
 个人自托管的 Open WebUI + Open Terminal（Codex CLI）服务，运行在 Windows 11 的专用 WSL2 发行版 `OwuMobile` 与 Docker Compose 中。手机或电脑浏览器只访问自建服务；GPT 走 ChatGPT 订阅的官方 Sign in with ChatGPT 授权，Codex CLI 走 ChatGPT 登录；不切换独立计费 API、不购买积分、不开启超额付费。
 
@@ -35,7 +25,7 @@
 
 | 项目 | 现状 |
 |---|---|
-| Open WebUI | **（历史快照）** 已启动且 healthy：`http://127.0.0.1:18080`（后端回环），`/health` 返回 `{"status":true}`，版本 `0.14.3`；仅监听本机回环。`/api/config` 显示 `onboarding=None`、`enable_signup=false`、`enable_login_form=true`；**管理员 `admin@owu-mobile.local` 已创建**（随机强密码仅存 WSL `/opt/owu-mobile/secrets/admin`，`0400`，不进仓库/聊天/日志）；旧记录 `/api/v1/models` count=0（无已授权模型）——现网 9 个 `chatgpt-connect` 模型已对 `user:*` read，见 [`docs/collab/CLI-MAINTENANCE.md`](docs/collab/CLI-MAINTENANCE.md) 第 8.2 节 |
+| Open WebUI | **（历史快照）** 已启动且 healthy：`http://127.0.0.1:18080`（后端回环），`/health` 返回 `{"status":true}`，版本 `0.14.3`；仅监听本机回环。`/api/config` 显示 `onboarding=None`、`enable_signup=false`、`enable_login_form=true`；**管理员 `<your-native-admin-email>` 已创建**（随机强密码仅存 WSL `/opt/owu-mobile/secrets/admin`，`0400`，不进仓库/聊天/日志）；旧记录 `/api/v1/models` count=0（无已授权模型）——现网 9 个 `chatgpt-connect` 模型已对 `user:*` read，见 [`docs/collab/CLI-MAINTENANCE.md`](docs/collab/CLI-MAINTENANCE.md) 第 8.2 节 |
 | Open Terminal | **已启动**（`restart: unless-stopped`）：`open-terminal 0.19.4`，`codex-cli 0.179.0`，`codex login status` = `Not logged in`；容器内仅 `8000/tcp`，未发布到宿主机；Machine `owu-terminal`（`http://terminal:8000`）已验证并保存（enabled） |
 | Codex 沙箱 | **已修复并实测**：自定义 `seccomp/terminal.json` 解决 `bwrap` 在默认 seccomp + `cap_drop: ALL` 下的 EPERM；`scripts/probe.sh` 输出 `boundaries-ok`、`sandbox-ok`、`sandbox-outside-blocked`、`sandbox-home-blocked`、`sandbox-network-blocked`（2026-12-25 复审修正了网络断言的假通过，见 `docs/final-review-2026-12-25.md`） |
 | ChatGPT Connect | **（历史快照）** 已安装并启用（当时未授权）：`chatgpt_connect_owu`（event，active）、`chatgpt_responses_history`（filter，active，global）；`/openai/config` 已设 `http://127.0.0.1:8080/siwc/v1`、`api_type=responses`（内部 key 64 位）；`/siwc/admin` 为连接器页面（管理员会话 53241 B），`/siwc/v1/models`（内部 key）返回 503 `ChatGPT is not connected`；旧记录 **ChatGPT OAuth 未完成**（授权与模型开放现状以第 8.2 节为准） |
@@ -80,7 +70,7 @@
 
 ### 3.1 创建管理员（第一个账号）——已完成（2026-12-25）
 
-已创建管理员 `admin@owu-mobile.local`；随机强密码仅存 WSL `/opt/owu-mobile/secrets/admin`（`0400`，不进仓库/聊天/日志），需要时由机主本人读取。`/api/config`：`onboarding=None`、`enable_signup=false`、`enable_login_form=true`。以下为原始步骤，保留作追溯，**无需重复执行**：
+已创建管理员 `<your-native-admin-email>`；随机强密码仅存 WSL `/opt/owu-mobile/secrets/admin`（`0400`，不进仓库/聊天/日志），需要时由机主本人读取。`/api/config`：`onboarding=None`、`enable_signup=false`、`enable_login_form=true`。以下为原始步骤，保留作追溯，**无需重复执行**：
 
 1. 电脑浏览器打开 `http://127.0.0.1:18080`，按页面提示创建管理员账号（首个注册用户即管理员；此后 `ENABLE_SIGNUP=false` 关闭自由注册）。
 2. 登录后确认：设置中关闭公开分享/聊天分享（compose 已设 `USER_PERMISSIONS_CHAT_SHARE=false`、`ENABLE_COMMUNITY_SHARING=false`、`ENABLE_API_KEYS=false`）；不要开启公开分享。
@@ -92,7 +82,7 @@
 先核对 vendor 文件（应输出 3 行 `OK`：两个 `.py` 与 `LICENSE`）：
 
 ```powershell
-wsl.exe -d OwuMobile -u root -- bash -lc "cd /mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui && sha256sum -c vendor/SHA256SUMS"
+wsl.exe -d OwuMobile -u root -- bash -lc "cd <repo-path> && sha256sum -c vendor/SHA256SUMS"
 ```
 
 1. 管理员界面 → **Functions（函数）** → 新建 Function（不要用 Import From Link，确保与锁定版本一致），把 `vendor/openwebui_chatgpt_connect.py` 全文粘贴进去，保存并启用。代码中的 `class Event` 会被自动识别为 Event 函数。
@@ -165,7 +155,7 @@ wsl.exe -d OwuMobile -u root -- bash -lc "cd /opt/owu-mobile && docker compose e
 
 ```powershell
 pwsh -NoProfile -File scripts\service.ps1 status
-wsl.exe -d OwuMobile -u root -- bash -lc "cd /mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui && bash scripts/probe.sh"
+wsl.exe -d OwuMobile -u root -- bash -lc "cd <repo-path> && bash scripts/probe.sh"
 ```
 
 `probe.sh` 末尾应看到 `/health 200`、`{"status":true}` 与全部 sandbox/boundaries 检查通过（`Not logged in` 变为 ChatGPT 登录信息）。
@@ -191,7 +181,7 @@ Windows PowerShell 7（`pwsh`）：
 
 ```powershell
 pwsh -NoProfile -File scripts\Install-Host.ps1      # 导入 Ubuntu 24.04.5 到 D:\WSL\OwuMobile，安装 Docker（校验 SHA256）
-wsl.exe -d OwuMobile -u root -- bash -lc "cd /mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui && set -a && . ./images.lock && set +a && bash scripts/pull.sh && bash scripts/bootstrap.sh && cd /opt/owu-mobile && docker compose up -d"
+wsl.exe -d OwuMobile -u root -- bash -lc "cd <repo-path> && set -a && . ./images.lock && set +a && bash scripts/pull.sh && bash scripts/bootstrap.sh && cd /opt/owu-mobile && docker compose up -d"
 pwsh -NoProfile -File scripts\service.ps1 start
 ```
 
@@ -242,14 +232,14 @@ pwsh -NoProfile -File scripts\service.ps1 start
 - 制作加密备份（会短暂停 `webui`、`terminal`，完成后自动恢复）：
 
   ```powershell
-  wsl.exe -d OwuMobile -u root -- bash -lc "mkdir -p /srv/owu-backups && cd /mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui && bash scripts/backup.sh backup /srv/owu-backups/owu-YYYYMMDD-HHMM.age"
+  wsl.exe -d OwuMobile -u root -- bash -lc "mkdir -p /srv/owu-backups && cd <repo-path> && bash scripts/backup.sh backup /srv/owu-backups/owu-YYYYMMDD-HHMM.age"
   ```
 
   交互输入 `age -p` 口令（自行保管，遗忘不可恢复）；归档 `0600`，不覆盖已有文件。备份内容含配置、seccomp、密钥、样例守卫文件与三个卷。
 - 校验性还原（解包到全新独立目录，不触碰生产）：
 
   ```powershell
-  wsl.exe -d OwuMobile -u root -- bash -lc "cd /mnt/c/Users/lxl/Documents/Codex/2026-12-25/new-chat/mobile-webui && bash scripts/backup.sh restore /srv/owu-backups/owu-YYYYMMDD-HHMM.age /srv/owu-restore-check"
+  wsl.exe -d OwuMobile -u root -- bash -lc "cd <repo-path> && bash scripts/backup.sh restore /srv/owu-backups/owu-YYYYMMDD-HHMM.age /srv/owu-restore-check"
   ```
 
   完成后立即删除明文目录（`rm -rf /srv/owu-restore-check`）。生产覆盖恢复与回退副本操作见 [`docs/restore.md`](docs/restore.md) 第 4 节（人工逐步，当前未实跑生产覆盖恢复）。
