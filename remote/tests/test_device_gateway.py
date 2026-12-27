@@ -841,7 +841,6 @@ class DevicePageMarkupTest(unittest.TestCase):
         from owu_remote import device_page
 
         cls.html = device_page.device_login_page("/")
-        cls.notice = device_page.session_notice_page()
 
     def test_login_defaults_to_credentials_and_hides_invite_step(self):
         self.assertIn('id="login-step-credentials"', self.html)
@@ -888,14 +887,6 @@ class DevicePageMarkupTest(unittest.TestCase):
         self.assertIn("注册中…", self.html)
         # No stale invite-code requirement on the default login form.
         self.assertNotIn("请完整填写用户名或邮箱、密码和新设备邀请码", self.html)
-
-    def test_session_notice_page_has_logout_and_hint(self):
-        self.assertIn("当前浏览器已登录普通账号", self.notice)
-        self.assertIn("请点击退出或使用无痕窗口 / 另一浏览器打开管理员页", self.notice)
-        self.assertIn("退出当前账号", self.notice)
-        self.assertIn("/__owu_remote/logout", self.notice)
-        self.assertIn("location.replace('/__owu_remote/manage')", self.notice)
-        self.assertNotIn("生成邀请码", self.notice)
 
 
 if __name__ == "__main__":

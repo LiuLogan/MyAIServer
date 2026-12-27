@@ -6,7 +6,9 @@ short-lived administrator-only session and the three peer-level tabs (issue an
 invite, list unused invites, list ordinary users) call session-authenticated
 endpoints without prompting again.  Until that one verification succeeds the
 page only renders the gate, and an expired, revoked or failed session falls
-back to the gate.  No ordinary login session is accepted as authorization.
+back to the gate.  The admin page is decoupled from the ordinary login
+session: an ordinary browser login may stay active while this page is open, but
+an ordinary session token never counts as administrator authorization.
 """
 
 from __future__ import annotations
@@ -292,7 +294,7 @@ function enterConsole(seconds){
 function handleAuthError(r){
   if(!r){return false;}
   if(r.status===401){resetToGate('验证已过期或已失效，请重新验证。');return true;}
-  if(r.status===403){resetToGate('当前浏览器已登录普通账号，请先退出普通账号或使用无痕窗口后再打开管理页。');return true;}
+  if(r.status===403){msg('请求被安全策略拒绝，请刷新后重试。');return true;}
   return false;
 }
 async function doEnter(){
@@ -304,7 +306,7 @@ async function doEnter(){
   try{
     var a=await postJSON('/__owu_remote/manage/options',{});
     if(a.status===429){msg('尝试次数过多，请稍后再试。');return;}
-    if(a.status===403){msg('当前浏览器已登录普通账号，请先退出普通账号或使用无痕窗口后再打开管理页。');return;}
+    if(a.status===403){msg('管理请求被安全策略拒绝，请刷新后重试。');return;}
     if(a.status!==200){msg('管理功能未启用或请求无效。');return;}
     var cred=await navigator.credentials.get({publicKey:prepGet(a.json.options)});
     var v=await postJSON('/__owu_remote/manage/verify',{flow:a.json.flow,
@@ -316,7 +318,7 @@ async function doEnter(){
       return;
     }
     if(v.status===429){msg('尝试次数过多，请稍后再试。');return;}
-    if(v.status===403){msg('当前浏览器已登录普通账号，请先退出普通账号或使用无痕窗口后再打开管理页。');return;}
+    if(v.status===403){msg('管理请求被安全策略拒绝，请刷新后重试。');return;}
     msg('验证失败，请重试。');
   }catch(e){
     msg('验证已取消或失败。');
@@ -401,7 +403,7 @@ async function boot(){
     }
     resetToGate('');
     if(r.status===403){
-      msg('当前浏览器已登录普通账号，请先退出普通账号或使用无痕窗口后再打开管理页。');
+      msg('管理请求被安全策略拒绝，请刷新后重试。');
     }
   }catch(e){
     resetToGate('');

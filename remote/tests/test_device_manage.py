@@ -447,7 +447,7 @@ class ManageGatewayTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(v2.status, 200)
         self.assertEqual((await self.h2.post(DATA, {})).status, 200)
 
-    async def test_ordinary_device_session_rejected_for_manage(self):
+    async def test_ordinary_session_coexists_with_manage_page(self):
         h = Harness(
             env_extra={
                 "OWU_REMOTE_AUTH_MODE": "invite",
@@ -461,13 +461,7 @@ class ManageGatewayTest(unittest.IsolatedAsyncioTestCase):
         fake = FakeDeviceSignIn({self.account: self.password})
         install_fake_sign_in(self, fake)
         try:
-            # Admin session issued first, to test token cross-use afterwards.
-            v, _ = await self._enter(h=h)
-            self.assertEqual(v.status, 200)
-            manage_token = self._manage_token(v)
-            self.assertTrue(manage_token)
-            h.clear_cookies()
-
+            # Open an ordinary device session first.
             code = h.store.create_device_invite(ttl=600)
             login = await h.post(
                 f"{SELF}/device/login",
@@ -477,35 +471,85 @@ class ManageGatewayTest(unittest.IsolatedAsyncioTestCase):
             session_token = Harness.session_token(login)
             self.assertTrue(session_token)
             h.clear_cookies()
-            cookie = f"owu_remote_session={session_token}"
+            session_cookie = f"owu_remote_session={session_token}"
 
-            # An ordinary device session never authorizes any manage route.
-            self.assertEqual((await h.get(MANAGE, cookie=cookie)).status, 403)
-            self.assertEqual((await h.get(SESSION, cookie=cookie)).status, 403)
-            self.assertEqual((await h.post(OPTIONS, {}, cookie=cookie)).status, 403)
-            self.assertEqual((await h.post(DATA, {}, cookie=cookie)).status, 403)
+            # The ordinary session coexists with the admin page: the page
+            # opens, the status reads, and options start without being rejected.
             self.assertEqual(
-                (await h.post(ISSUE, {"remark": "绕过"}, cookie=cookie)).status, 403
+                (await h.get(MANAGE, cookie=session_cookie)).status, 200
             )
-            self.assertEqual((await h.post(LOGOUT, {}, cookie=cookie)).status, 403)
-            r = await h.post(OPTIONS, {})
+            status = await h.get(SESSION, cookie=session_cookie)
+            self.assertEqual(status.status, 200)
+            self.assertEqual(
+                await status.json(), {"ok": True, "authenticated": False}
+            )
+            self.assertEqual(
+                (await h.post(OPTIONS, {}, cookie=session_cookie)).status, 200
+            )
+            # Unverified manage data/issue stay 401 despite the ordinary cookie.
+            self.assertEqual(
+                (await h.post(DATA, {}, cookie=session_cookie)).status, 401
+            )
+            self.assertEqual(
+                (
+                    await h.post(
+                        ISSUE, {"remark": "绕过"}, cookie=session_cookie
+                    )
+                ).status,
+                401,
+            )
+            # Manage logout only clears the manage cookie; it must not touch
+            # the ordinary session.
+            out = await h.post(LOGOUT, {}, cookie=session_cookie)
+            self.assertEqual(out.status, 200)
+            self.assertEqual(
+                (await h.get("/echo", cookie=session_cookie)).status, 200
+            )
+
+            # Verify the pinned admin credential while the ordinary cookie is
+            # attached; the admin session opens alongside the ordinary login.
+            r = await h.post(OPTIONS, {}, cookie=session_cookie)
             self.assertEqual(r.status, 200)
             data = await r.json()
             assertion = self.va_phone.authenticate(data["options"])
-            v2 = await h.post(
+            v = await h.post(
                 VERIFY,
                 {"flow": data["flow"], "credential": assertion},
-                cookie=cookie,
+                cookie=session_cookie,
             )
-            self.assertEqual(v2.status, 403)
-            self.assertIsNone(self._manage_token(v2))
+            self.assertEqual(v.status, 200)
+            manage_token = self._manage_token(v)
+            self.assertTrue(manage_token)
+            # The admin verify call does not issue an ordinary login cookie.
+            self.assertIsNone(Harness.session_token(v))
+            # Ordinary session still works after admin verification.
+            self.assertEqual(
+                (await h.get("/echo", cookie=session_cookie)).status, 200
+            )
+
+            # Session-gated manage operations work with the admin session.
+            self.assertEqual(
+                (await h.post(DATA, {}, cookie=session_cookie)).status, 200
+            )
+            issue = await h.post(
+                ISSUE, {"remark": "共存测试"}, cookie=session_cookie
+            )
+            self.assertEqual(issue.status, 200)
+
+            # Admin logout revokes only the admin session; ordinary login stays.
+            out2 = await h.post(LOGOUT, {}, cookie=session_cookie)
+            self.assertEqual(out2.status, 200)
+            self.assertNotIn(MANAGE_COOKIE, h._cookies)
+            self.assertEqual(
+                (await h.get("/echo", cookie=session_cookie)).status, 200
+            )
 
             # The admin token is not an ordinary login session ...
             self.assertIsNone(
                 h.store.get_session(manage_token, 10 ** 6, touch=False)
             )
             unauth = await h.get(
-                "/api/v1/config", cookie=f"owu_remote_session={manage_token}"
+                "/echo", cookie=f"owu_remote_session={manage_token}"
             )
             self.assertEqual(unauth.status, 401)
             # ... and an ordinary session token is not an admin session.

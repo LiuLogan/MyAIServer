@@ -160,30 +160,6 @@ def _clear_cookie(
     )
 
 
-_FALLBACK_SESSION_NOTICE = (
-    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
-    '<meta name="viewport" content="width=device-width, initial-scale=1">'
-    "<title>当前浏览器已登录普通账号</title></head><body>"
-    "<h1>当前浏览器已登录普通账号</h1>"
-    "<p>当前浏览器已登录普通账号，请点击退出或使用无痕窗口 / 另一浏览器打开管理员页。</p>"
-    '<form method="post" action="/__owu_remote/logout">'
-    '<button type="submit">退出当前账号</button></form>'
-    '<p><a href="/">进入 LocalGPT</a></p>'
-    "</body></html>"
-)
-
-
-def _session_notice_page() -> str:
-    module = _device_module("device_page")
-    renderer = getattr(module, "session_notice_page", None) if module is not None else None
-    if callable(renderer):
-        try:
-            body = renderer()
-            if isinstance(body, str) and body:
-                return body
-        except Exception:
-            logger.warning("session notice page render failed")
-    return _FALLBACK_SESSION_NOTICE
 
 
 # ---------------------------------------------------------------------------
@@ -723,9 +699,11 @@ async def device_register(request: web.Request) -> web.Response:
 # short-lived administrator-only session (hashed token in manage_sessions,
 # HttpOnly + Secure + SameSite=Strict cookie scoped to /__owu_remote/manage).
 # Page data and invite issuance then require that session and never prompt for
-# the credential again.  The session is not an ordinary login session (its
-# token is only looked up in manage_sessions) and ordinary device sessions are
-# rejected on every /manage route.
+# the credential again.  The admin page is deliberately decoupled from the
+# ordinary login session: an active ordinary browser login does not block the
+# admin page, and logging out of the admin page only clears the manage cookie.
+# An ordinary session token never authorizes any manage route; only the pinned
+# credential verification opens an admin session.
 # ---------------------------------------------------------------------------
 
 MANAGE_INVITE_TTL = 600
@@ -862,12 +840,6 @@ async def manage_page_view(request: web.Request) -> web.Response:
     cfg: Config = request.app["cfg"]
     if not _host_ok(request, cfg) or not _origin_ok(request, cfg):
         return json_response({"detail": "forbidden"}, status=403)
-    if _session(request) is not None:
-        # Ordinary device login is active in this browser.  Keep the admin
-        # guard closed, but return a clear HTML notice with a logout button
-        # (and a hint to use a private window / another browser) instead of
-        # an opaque JSON 403.
-        return html_response(_session_notice_page(), status=403)
     if _manage_pinned_credential(request) is None:
         return json_response({"detail": "not found"}, status=404)
     module = _device_module("manage_page")
@@ -891,8 +863,6 @@ async def manage_session_status(request: web.Request) -> web.Response:
         return guard
     cfg: Config = request.app["cfg"]
     if not _host_ok(request, cfg) or not _origin_ok(request, cfg):
-        return json_response({"detail": "forbidden"}, status=403)
-    if _session(request) is not None:
         return json_response({"detail": "forbidden"}, status=403)
     if _manage_pinned_credential(request) is None:
         return json_response({"detail": "not found"}, status=404)
@@ -920,8 +890,6 @@ async def manage_options(request: web.Request) -> web.Response:
     _body, err = await _read_manage_json(request)
     if err is not None:
         return err
-    if _session(request) is not None:
-        return json_response({"detail": "forbidden"}, status=403)
     pinned = _manage_pinned_credential(request)
     if pinned is None:
         return json_response({"detail": "not found"}, status=404)
@@ -960,8 +928,6 @@ async def manage_verify(request: web.Request) -> web.Response:
         or not isinstance(credential, dict)
     ):
         return json_response({"detail": "invalid request"}, status=400)
-    if _session(request) is not None:
-        return json_response({"detail": "forbidden"}, status=403)
     if request.cookies.get(FLOW_COOKIE) != flow:
         return _manage_fail(request)
     pinned = _manage_pinned_credential(request)
@@ -1029,8 +995,6 @@ async def manage_data(request: web.Request) -> web.Response:
     _body, err = await _read_manage_json(request)
     if err is not None:
         return err
-    if _session(request) is not None:
-        return json_response({"detail": "forbidden"}, status=403)
     session = _manage_session(request)
     if session is None:
         return _manage_unauthorized(request)
@@ -1057,8 +1021,6 @@ async def manage_issue(request: web.Request) -> web.Response:
     body, err = await _read_manage_json(request)
     if err is not None:
         return err
-    if _session(request) is not None:
-        return json_response({"detail": "forbidden"}, status=403)
     session = _manage_session(request)
     if session is None:
         return _manage_unauthorized(request)
@@ -1100,8 +1062,6 @@ async def manage_logout(request: web.Request) -> web.Response:
     _body, err = await _read_manage_json(request)
     if err is not None:
         return err
-    if _session(request) is not None:
-        return json_response({"detail": "forbidden"}, status=403)
     token = request.cookies.get(MANAGE_COOKIE)
     if token:
         try:
