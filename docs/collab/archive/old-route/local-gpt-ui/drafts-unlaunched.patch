@@ -1,0 +1,196 @@
+diff --git a/backend/open_webui/tools/builtin.py b/backend/open_webui/tools/builtin.py
+index a1d3b67..58658ca 100644
+--- a/backend/open_webui/tools/builtin.py
++++ b/backend/open_webui/tools/builtin.py
+@@ -1914,16 +1914,16 @@ async def manage_artifact(
+     __event_emitter__: callable = None,
+ ) -> str | dict:
+     """
+-    View, create, update or delete an artifact: a saved page or small app (tracker, dashboard, game, tool) the user keeps, shares and opens again.
++    View, create, update or delete an HTML artifact: a saved interactive page or small app (tracker, dashboard, game, tool) the user keeps, shares and opens again.
+ 
+-    Use it when the user wants something to keep using. For a chart or explainer inside the answer, do not.
++    Only use manage_artifact for an HTML page or small app whose entry point is index.html. Never use it for Markdown notes, recipes, documents, plain text or code snippets: write those directly in the normal chat reply instead. For a chart or explainer inside the answer, do not use it.
+     create makes a new artifact from title and operations. In a saved chat inside a folder, it goes in that folder and everyone who can open the folder can see it, unless folder is false; otherwise it is private. view returns its files, tools and saved data, or one file's text with path. update applies operations, changes tools or title, or saves data. delete removes it. Every change to the page is kept as a version the user can go back to.
+     Operations apply all or none, in order:
+     - {"op": "put", "path": "index.html", "content": "<!doctype html>..."}: write a file. With "encoding": "base64" for a binary one.
+     - {"op": "put", "source": "/home/user/app/dist"}: copy a folder from the chat's machine; path is where it goes, the top when left out. It replaces what was there. source may also be one machine file, or an uploaded file's /api/v1/files/.../content.
+     - {"op": "edit", "path": "index.html", "old_text": "...", "new_text": "..."}: replace text that occurs exactly once. Prefer this to writing a file again.
+     - {"op": "delete", "path": "old.js"}: remove a file or folder.
+-    The page is index.html. It may use other files by relative path, such as "assets/app.js"; build with relative paths too (vite build --base=./).
++    Every artifact must contain index.html at its root. It may use other files by relative path, such as "assets/app.js"; build with relative paths too (vite build --base=./).
+     The page runs in a sandbox without localStorage, cookies or access to Open WebUI. Scripts get window.openwebui instead:
+     - await openwebui.get(key), await openwebui.set(key, value): JSON values saved with the artifact, the same for everyone who opens it; null removes a key. Only people who can edit the artifact can set, so handle a rejected set.
+     - openwebui.watch(key, callback): calls back with the value now and whenever it changes, from anyone or from you.
+diff --git a/backend/open_webui/utils/artifacts.py b/backend/open_webui/utils/artifacts.py
+index e6671ee..5942cc2 100644
+--- a/backend/open_webui/utils/artifacts.py
++++ b/backend/open_webui/utils/artifacts.py
+@@ -274,7 +274,10 @@ async def apply_operations(artifact_id: str, files: list[dict], operations: list
+                 raise ArtifactOperationError(f'Operation {index}: {reason}') from e
+ 
+         if 'index.html' not in result:
+-            raise ArtifactOperationError('An artifact needs an index.html')
++            raise ArtifactOperationError(
++                'An artifact needs an index.html at its root; artifacts are HTML pages or small apps only. '
++                'For Markdown notes, recipes, documents or plain text, write them directly in the chat reply instead.'
++            )
+         if len(result) > MAX_FILES:
+             raise ArtifactOperationError(f'An artifact may contain at most {MAX_FILES} files')
+         for path in result:
+diff --git a/src/lib/components/chat/LocalModelPicker.svelte b/src/lib/components/chat/LocalModelPicker.svelte
+index 9a3c60d..85d7696 100644
+--- a/src/lib/components/chat/LocalModelPicker.svelte
++++ b/src/lib/components/chat/LocalModelPicker.svelte
+@@ -336,7 +336,9 @@
+ 		if (!model) return;
+ 
+ 		const nextEffort = resolveEffortForModel(model, effort);
+-		const changed = !currentModel || model.id !== currentModel.id || nextEffort !== effort;
++		const selectedModelId =
++			typeof modelId === 'string' ? modelId.trim() : modelId == null ? '' : String(modelId).trim();
++		const changed = selectedModelId !== model.id || nextEffort !== effort;
+ 		const wasListOpen = listOpen;
+ 		listOpen = false;
+ 
+diff --git a/src/lib/components/chat/MessageInput.svelte b/src/lib/components/chat/MessageInput.svelte
+index 426f3ed..57e335b 100644
+--- a/src/lib/components/chat/MessageInput.svelte
++++ b/src/lib/components/chat/MessageInput.svelte
+@@ -98,7 +98,7 @@
+ 	import ModelSelector from './ModelSelector.svelte';
+ 	import ModelControls from './MessageInput/ModelControls.svelte';
+ 	import LocalModelPicker from './LocalModelPicker.svelte';
+-	import { getLocalPickerModels } from './localModelOptions';
++	import { getLocalPickerModels, isLocalPickerMode } from './localModelOptions';
+ 
+ 	import ConnectorsModal from './ConnectorsModal.svelte';
+ 	import SkillsModal from './SkillsModal.svelte';
+@@ -221,18 +221,21 @@
+ 
+ 	$: localPickerModels = getLocalPickerModels($models ?? []);
+ 	$: currentSingleModelId =
+-		selectedModels?.length === 1 && typeof selectedModels[0] === 'string'
++		Array.isArray(selectedModels) &&
++		selectedModels.length === 1 &&
++		typeof selectedModels[0] === 'string'
+ 			? selectedModels[0]
+ 			: '';
++	$: useLocalModelPicker = isLocalPickerMode({
++		embedded,
++		temporary: $temporary,
++		atSelectedModel,
++		selectedModels
++	});
+ 	$: currentLocalPickerModel =
+-		!embedded &&
+-		!$temporary &&
+-		atSelectedModel === undefined &&
+-		$models !== null &&
+-		currentSingleModelId
++		useLocalModelPicker && currentSingleModelId
+ 			? localPickerModels.find((model) => model.id === currentSingleModelId)
+ 			: undefined;
+-	$: useLocalModelPicker = !!currentLocalPickerModel;
+ 	$: localPickerEffort =
+ 		currentLocalPickerModel &&
+ 		typeof params?.reasoning_effort === 'string' &&
+@@ -265,25 +268,36 @@
+ 	}
+ 
+ 	const handleLocalModelPick = (modelId: string, effort: string) => {
++		if (!useLocalModelPicker) return;
+ 		// Only accept real, authorized models from the active list.
+-		if (!localPickerModels.some((model) => model.id === modelId)) return;
++		const pickerModel = localPickerModels.find((model) => model.id === modelId);
++		if (!pickerModel) return;
+ 		if (!($models ?? []).some((model) => model.id === modelId)) return;
+ 
++		const validEffort =
++			typeof effort === 'string' &&
++			!!effort &&
++			(pickerModel.strengths ?? []).some((strength) => strength.id === effort)
++				? effort
++				: '';
++		const previousPickerModel = currentSingleModelId
++			? localPickerModels.find((model) => model.id === currentSingleModelId)
++			: undefined;
++
+ 		if (modelId !== currentSingleModelId) {
+-			// Switching models starts from the default tier instead of carrying the previous one.
++			// Explicit click while selectedModels was empty/blank/stale also repairs host selection.
+ 			selectedModels = [modelId];
+ 			onModelSelect([modelId]);
+-			clearReasoningEffort(true);
++			if (!previousPickerModel && validEffort) {
++				params = { ...params, reasoning_effort: validEffort };
++				onParamChange('reasoning_effort', validEffort);
++			} else {
++				// Switching models starts from the default tier instead of carrying the previous one.
++				clearReasoningEffort(true);
++			}
+ 			return;
+ 		}
+ 
+-		const pickerModel = localPickerModels.find((model) => model.id === modelId);
+-		const validEffort =
+-			typeof effort === 'string' &&
+-			!!effort &&
+-			(pickerModel?.strengths ?? []).some((strength) => strength.id === effort)
+-				? effort
+-				: '';
+ 		if (!validEffort) {
+ 			if (params?.reasoning_effort !== undefined && params?.reasoning_effort !== null) {
+ 				clearReasoningEffort(true);
+@@ -3215,13 +3229,13 @@
+ 												/>
+ 											</div>
+ 										{/if}
++									{/if}
+ 										<ModelControls
+ 											selectedModels={selectedModelIds}
+ 											bind:chatFiles
+ 											bind:params
+ 											{onParamChange}
+ 										/>
+-									{/if}
+ 
+ 									{#if isActive && (history.messages[history.currentId]?.user_id ?? $_user?.id) === $_user?.id && prompt === '' && files.length === 0}
+ 										<div class=" flex items-center">
+diff --git a/src/lib/components/chat/localModelOptions.ts b/src/lib/components/chat/localModelOptions.ts
+index e96e574..0660e44 100644
+--- a/src/lib/components/chat/localModelOptions.ts
++++ b/src/lib/components/chat/localModelOptions.ts
+@@ -161,4 +161,31 @@ export function getLocalPickerModels(models: any[]): LocalPickerModel[] {
+ 	}
+ 
+ 	return result;
++}
++
++export type LocalPickerGateInput = {
++	embedded?: boolean;
++	temporary?: boolean;
++	atSelectedModel?: unknown;
++	selectedModels?: unknown;
++};
++
++/**
++ * 普通单模型普通聊天才使用紧凑 LocalModelPicker。
++ * 空数组/['']/过期 id 由组件视觉回退到首个可见模型，只有用户显式选择才回调宿主；
++ * 临时聊天、嵌入聊天、@model 定向模式和已选多模型比较模式保持原版选择器。
++ */
++export function isLocalPickerMode({
++	embedded,
++	temporary,
++	atSelectedModel,
++	selectedModels
++}: LocalPickerGateInput): boolean {
++	return (
++		!embedded &&
++		!temporary &&
++		atSelectedModel === undefined &&
++		Array.isArray(selectedModels) &&
++		selectedModels.length <= 1
++	);
+ }
+\ No newline at end of file
