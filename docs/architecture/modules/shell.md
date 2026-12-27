@@ -1,6 +1,8 @@
-# 模块：shell（薄前端壳）
+# 模块：shell（薄前端壳，历史路线）
 
-- **状态**：active（2026-12-26：离线 116 项 + Playwright e2e 39/39；真机认证/隔离/模型目录/额度/状态自检已验；发送/流式真机受 Open WebUI 访问控制阻塞）
+> **⚠️ 历史路线记录（2026-12-27）**：本模块未接入现网，属早期薄壳方案，仅作存档参考；下文「active」「116 项通过」等均为 2026-12-26 薄壳路线口径，不代表现网。现网链路：Tailscale Funnel(443) → 18443 邀请码网关 → 18089 localgpt-ui 边缘服务 → 18080 Open WebUI → terminal:8000；`18081`/`18082` 属新路线 remote-browser-lab，**禁止操作**。事实来源：[CLI-MAINTENANCE.md](../../collab/CLI-MAINTENANCE.md)、[INDEX.md](../INDEX.md)。
+
+- **状态**：历史（未接入生产；原文“active（2026-12-26：离线 116 项 + Playwright e2e 39/39…）”为薄壳路线记录）
 - **Owner**：设计/评审由负责人或主控 Agent；实现可由任一接手 Agent 维护
 - **最近更新**：2026-12-26 / OWU-001～014 全量实现（T-003～T-008）
 
@@ -41,7 +43,7 @@
 ## 约束与安全边界
 
 - 不修改 `compose.yaml`、Open WebUI 数据卷/数据库结构；只走 Open WebUI HTTP API。
-- 默认仅 `127.0.0.1:18081`；公网入口须经 `remote/` 网关或前置认证。
+- （历史）默认仅 `127.0.0.1:18081`；`18081` 现属新路线 remote-browser-lab，**禁止操作**；现网公网入口见 `docs/architecture/INDEX.md` 与 CLI-MAINTENANCE.md。
 - `secret.key`、`shell.db`、`vault.enc`、管理员密码、上游 token、Codex auth 不得提交或输出。
 - 同用户名跨设备共享同一上游用户；不同用户名隔离；普通用户名不可执行管理操作。
 - 注册锁仅单进程；上游建用户与本地写库非分布式事务（确定性邮箱 + 冲突恢复缓解）。删本地库前须同时处理上游用户。

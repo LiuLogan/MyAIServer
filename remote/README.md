@@ -50,7 +50,7 @@ Open WebUI 0.14.3（容器 owu_mobile-webui-1；terminal 容器仅私网 termina
 | 网关服务单元 | `owu-remote-gateway.service`（systemd，用户 `owu-remote`，`nologin`） |
 | 网关代码安装目录 | `/opt/owu-remote/app`（由仓库 `remote/gateway/owu_remote` 拷贝） |
 | Python 虚拟环境 | `/opt/owu-remote/venv`（Python 3.12；aiohttp 3.14.5、webauthn 3.0.1、cryptography、cbor2 等） |
-| 运行配置文件 | `/etc/owu-remote/gateway.env`（`0640` root:owu-remote；不含密钥/令牌） |
+| 运行配置文件 | `/etc/owu-remote/gateway.env`（`0640` root:owu-remote，实测权限；内容不进仓库。本轮未读取其内容，不据此断言是否含密钥/令牌） |
 | 状态库目录 | `/var/lib/owu-remote`（`0700` owu-remote；`state.db`，`0600`；**不进仓库、不进备份仓库目录**） |
 | 管理命令 wrapper | `/usr/local/sbin/owu-remote-admin`（root 调用，内部降权到 `owu-remote`） |
 | 网关监听 | `127.0.0.1:18443`（仅回环；不允许绑定非回环地址） |

@@ -1,8 +1,10 @@
 # 模块：runtime-stack（Open WebUI + Open Terminal/Codex 运行时）
 
+> **现网事实来源（2026-12-27）**：本卡已按现网同步；如有出入以 [CLI-MAINTENANCE.md](../../collab/CLI-MAINTENANCE.md) 为准。现网链路：Tailscale Funnel(443) → 18443 邀请码网关 → 18089 localgpt-ui 边缘服务 → `127.0.0.1:18080` Open WebUI → `terminal:8000`。`18080` 是后端回环、仅由 18089 边缘服务反代访问，不是公网入口；`18081`/`18082` 属新路线 remote-browser-lab，**禁止操作**。
+
 - **状态**：active
 - **Owner**：沿用原项目维护者
-- **最近更新**：2026-12-25（依据 `README.md`、`compose.yaml`、`ACCEPTANCE.md` 整理）
+- **最近更新**：2026-12-27（同步现网入口；原 2026-12-25 版见 git 历史）
 
 ## 职责与非目标
 
@@ -20,14 +22,14 @@
 
 ## 对外接口（契约）
 
-- `webui`：仅发布到宿主机回环 `127.0.0.1:18080`；健康检查 `GET /health`；容器内 `8080`。
+- `webui`：仅发布到宿主机回环 `127.0.0.1:18080`（后端回环，公网入口是 18443 网关 → 18089 边缘服务）；健康检查 `GET /health`；容器内 `8080`。
 - `terminal`：不发布宿主机端口；Docker 私网内 `http://terminal:8000`（Open WebUI 中 Machine `owu-terminal`）；容器内用户 `1000:1000`，工作目录 `/home/user/project`。
 - 启动/停止/健康检查脚本命令与参数以 `README.md` 第 4 节和 `HANDOFF.md` 为准。
 - 关键配置名：`WEBUI_IMAGE`、`TERMINAL_IMAGE`、`ORIGIN`、`COOKIE_SECURE`（由 `.env.example` 定义，缺省即 compose 报错）；secret 只以文件挂载。
 
 ## 内部结构
 
-- 请求链：浏览器 →（可选 `remote-gateway`）→ Open WebUI `webui:8080` → ChatGPT Connect/Responses 与 Open Terminal Machine → terminal 内 Codex CLI。
+- 请求链：浏览器 → Funnel →（`remote-gateway` 18443）→（localgpt-ui 边缘 18089，现网）→ Open WebUI `webui:8080`（回环 18080）→ ChatGPT Connect/Responses 与 Open Terminal Machine → terminal 内 Codex CLI。`shell/`（历史薄壳）未接入现网；`remote/` 现网只经 18089 访问 `webui`。
 - Open WebUI 数据卷 `owu_mobile_data`；Codex/项目卷与 webui 分离；`guard.txt` 只读挂到 terminal `/opt/outside.txt:ro`。
 - 依赖：Docker/WSL2 运行时；不依赖 `shell/`。`shell/` 与 `remote/` 都只经 18080 访问 `webui`。
 

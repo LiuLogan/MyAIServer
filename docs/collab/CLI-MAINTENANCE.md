@@ -173,7 +173,7 @@ wsl -d OwuMobile -- bash -lc "cd /mnt/c/.../work/fork/edge && /opt/owu-remote/ve
 - 事实来源置顶：`AGENTS.md`（L3–22）、`README.md`（L3–24）、`docs/collab/TODO.md`、`docs/collab/CODEX-REVIEW-STATUS.md`、`docs/ISSUES.md` 顶部加「现网入口与事实来源」提示块（Funnel 443 → 18443 邀请码网关 → 18089 localgpt-ui 边缘 → 18080 Open WebUI → terminal:8000；18081/18082 属 remote-browser-lab 禁动；链接本文档），历史条目原意未改。
 - `remote/README.md`：标题改标「旧薄壳 / Passkey 前置方案；现网见第 9 节」；第 1–8、10 节过时段落逐一改写为现网口径或标注「历史/已过时」；第 9 节为现网入口。
 - `docs/architecture/INDEX.md`、`docs/collab/STATUS.md`：重写拓扑图、端口表（18080/18089/18443/443；18081/18082 禁动）、模块总表并新增 2026-12-27 现网状态与测试基线；旧薄壳快照归入存档区。
-- 未同步（待机主决定）：`docs/architecture/modules/{shell,remote-gateway,runtime-stack}.md` 仍写 fail-closed / 直连 18080；`remote/README.md` L53「gateway.env 不含密钥/令牌」措辞未读 env 核实；`AGENTS.md` 登录规则口径（用户名+简单密码）按约束未改。
+- 模块文档同步与残留措辞见 9.8；`AGENTS.md` 登录规则口径（用户名+简单密码）按约束未改。
 
 ### 9.3 归档（P1）
 - 主仓 `docs/collab/archive/old-route/`：28 个资产 + `README.md`、`manifest.md`、`MANIFEST.sha256`（28 条 sha256sum 格式，逐条复核 bad=0，源/归档双侧哈希一致）。
@@ -215,3 +215,17 @@ WSL work/fork/edge test_edge.py            -> SUMMARY pass=85 fail=0
 3. `docs/architecture/modules/*.md` 是否另行同步；`remote/README.md` L53 措辞核实。
 4. 真实账号验收、300s 以上回复是否为后续工作。
 5. 是否将本轮本地 commit 推送到远端。
+
+### 9.8 补充（机主指示「做的提交。没用的删掉」后落实，2026-12-27）
+- **推送**：主仓 `git push origin main` → `ad7a110..67bec26 main -> main`（本轮 4 个 commit 已推至 `git@github.com:LiuLogan/MyAIServer.git`）；本补充所在文档 commit 随同 push。Local-GPT-UI 子仓（remote 为 upstream open-webui）**未推送**。
+- **模块文档同步**：`docs/architecture/modules/{shell,remote-gateway,runtime-stack}.md` 按现网修订并保留历史口径标注：
+  - `shell.md`：标题与状态标为「历史路线」；顶注未接入现网；18081 标注属新路线 remote-browser-lab **禁止操作**。
+  - `remote-gateway.md`：状态改为邀请码模式 active（已对外服务，上游 18089 边缘服务，建号服务 active）；链路改为 18443 → 18089 → 18080（terminal 仅私网）；Passkey 前置 / `public_origin` 未配置 fail-closed 标历史，管理员 Passkey 仅限 `/__owu_remote/manage`；18081/18082 禁动写入边界。
+  - `runtime-stack.md`：顶注现网链路与事实来源；18080 标为后端回环（非公网入口）；请求链补 18089 边缘服务；shell 标历史未接入。
+- **措辞修订**：`remote/README.md` 第 2 节组件表 `gateway.env` 行改为可核实表述——实测 `0640 root:owu-remote`（仅 stat，未读内容），不据此断言是否含密钥/令牌。
+- **工作树清理**（无上线证据、无部署副本、无密钥；依据 `git-triage-20261227.md` §1.3、§3）：
+  - 丢弃 `shell/` 6 个已修改文件：`shell/owu_shell/app.py`、`shell/owu_shell/upstream.py`、`shell/static/app.js`、`shell/tests/e2e/run.mjs`、`shell/tests/fake_openwebui.py`、`shell/tests/test_messages.py`。
+  - 删除 `shell/` 2 个未跟踪测试：`shell/tests/test_completion_json.py`、`shell/tests/test_ux_quickfix.py`。
+  - 删除 `remote/devapp/`：`progress.txt`、`test_device_gateway_synth.py`（及 `__pycache__/`）。
+- **保留（回滚资产，未删）**：`/opt/localgpt-ui/releases` 历史版本、`/opt/owu-remote` 备份、DB 备份、`docs/collab/archive/` 归档、`work/` 现存测试与报告。
+- 未做真实模型/账号验收，未触碰 remote-browser-lab，未改服务配置。
