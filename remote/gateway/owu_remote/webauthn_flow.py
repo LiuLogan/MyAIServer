@@ -57,14 +57,18 @@ def _descriptor(cred: dict[str, Any]) -> PublicKeyCredentialDescriptor:
 
 
 def build_auth_options(
-    cfg: Config, credentials: list[dict[str, Any]], challenge: bytes
+    cfg: Config,
+    credentials: list[dict[str, Any]],
+    challenge: bytes,
+    *,
+    require_uv: Optional[bool] = None,
 ) -> dict[str, Any]:
     allow = [_descriptor(c) for c in credentials]
     options = generate_authentication_options(
         rp_id=cfg.rp_id,
         challenge=challenge,
         allow_credentials=allow,
-        user_verification=_uv(cfg.require_uv),
+        user_verification=_uv(cfg.require_uv if require_uv is None else bool(require_uv)),
     )
     return options_to_json_dict(options)
 
@@ -98,6 +102,8 @@ def verify_auth(
     credential: dict[str, Any],
     stored: dict[str, Any],
     challenge: bytes,
+    *,
+    require_uv: Optional[bool] = None,
 ):
     try:
         result = verify_authentication_response(
@@ -107,7 +113,9 @@ def verify_auth(
             expected_origin=cfg.public_origin,
             credential_public_key=stored["public_key"],
             credential_current_sign_count=stored["sign_count"],
-            require_user_verification=cfg.require_uv,
+            require_user_verification=(
+                cfg.require_uv if require_uv is None else bool(require_uv)
+            ),
         )
     except InvalidAuthenticationResponse as exc:
         raise FlowError(str(exc)) from exc

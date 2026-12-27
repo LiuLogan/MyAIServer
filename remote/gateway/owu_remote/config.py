@@ -15,6 +15,9 @@ LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 DEFAULT_UPSTREAM = "http://127.0.0.1:18080"
 DEFAULT_LISTEN = "127.0.0.1:18443"
 DEFAULT_STATE_DIR = "/var/lib/owu-remote"
+DEFAULT_AUTH_MODE = "passkey"
+DEFAULT_INVITE_SESSION_TTL = 365 * 24 * 60 * 60
+DEFAULT_INVITE_SESSION_IDLE = 90 * 24 * 60 * 60
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -64,6 +67,11 @@ class Config:
     max_failures: int
     failure_window: int
     trust_proxy: bool
+    invite_session_ttl: int = DEFAULT_INVITE_SESSION_TTL
+    invite_session_idle: int = DEFAULT_INVITE_SESSION_IDLE
+    manage_credential_id: str = ""
+    auth_mode: str = DEFAULT_AUTH_MODE
+    provision_socket: str = ""
 
     @property
     def configured(self) -> bool:
@@ -73,6 +81,20 @@ class Config:
     @property
     def is_https(self) -> bool:
         return self.public_scheme == "https"
+
+    @property
+    def active_session_ttl(self) -> int:
+        """Session lifetime for the selected authentication mode."""
+        if self.auth_mode == "invite":
+            return self.invite_session_ttl
+        return self.session_ttl
+
+    @property
+    def active_session_idle(self) -> int:
+        """Idle timeout for the selected authentication mode."""
+        if self.auth_mode == "invite":
+            return self.invite_session_idle
+        return self.session_idle
 
     @classmethod
     def from_env(cls, env: dict) -> "Config":
@@ -138,6 +160,28 @@ class Config:
 
         rp_name = (env.get("OWU_REMOTE_RP_NAME") or "OwuMobile").strip() or "OwuMobile"
 
+        auth_mode = (env.get("OWU_REMOTE_AUTH_MODE") or DEFAULT_AUTH_MODE).strip().lower()
+        if auth_mode not in ("passkey", "invite"):
+            raise ValueError("OWU_REMOTE_AUTH_MODE 仅支持 passkey 或 invite")
+
+        provision_socket = (env.get("OWU_REMOTE_PROVISION_SOCKET") or "").strip()
+        if provision_socket:
+            if not provision_socket.startswith("/") or len(provision_socket) > 200:
+                raise ValueError("OWU_REMOTE_PROVISION_SOCKET 必须是绝对路径")
+            if any(ch.isspace() or ord(ch) < 32 for ch in provision_socket):
+                raise ValueError("OWU_REMOTE_PROVISION_SOCKET 含非法字符")
+
+        manage_credential_id = (
+            env.get("OWU_REMOTE_MANAGE_CREDENTIAL_ID") or ""
+        ).strip().lower()
+        if manage_credential_id and (
+            len(manage_credential_id) != 16
+            or any(ch not in "0123456789abcdef" for ch in manage_credential_id)
+        ):
+            raise ValueError(
+                "OWU_REMOTE_MANAGE_CREDENTIAL_ID 必须是 16 位十六进制凭据标识"
+            )
+
         cfg = cls(
             upstream=upstream,
             listen_host=listen_host,
@@ -161,9 +205,20 @@ class Config:
             max_failures=_int(env, "OWU_REMOTE_MAX_FAILURES", 10),
             failure_window=_int(env, "OWU_REMOTE_FAILURE_WINDOW", 300),
             trust_proxy=_bool(env, "OWU_REMOTE_TRUST_PROXY", False),
+            invite_session_ttl=_int(
+                env, "OWU_REMOTE_INVITE_SESSION_TTL", DEFAULT_INVITE_SESSION_TTL
+            ),
+            invite_session_idle=_int(
+                env, "OWU_REMOTE_INVITE_SESSION_IDLE", DEFAULT_INVITE_SESSION_IDLE
+            ),
+            auth_mode=auth_mode,
+            manage_credential_id=manage_credential_id,
+            provision_socket=provision_socket,
         )
         if cfg.session_ttl <= 0 or cfg.session_idle <= 0:
             raise ValueError("会话 TTL/空闲超时必须为正数")
+        if cfg.invite_session_ttl <= 0 or cfg.invite_session_idle <= 0:
+            raise ValueError("设备邀请模式会话 TTL/空闲超时必须为正数")
         if min(cfg.max_body, cfg.upstream_timeout, cfg.max_failures, cfg.failure_window,
                cfg.challenge_ttl, cfg.enroll_ttl) <= 0:
             raise ValueError("请求和验证限额、超时必须为正数")

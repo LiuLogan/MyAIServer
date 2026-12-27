@@ -1,0 +1,27 @@
+[Unit]
+Description=OwuMobile remote restricted native account provisioner
+After=network.target docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+ExecStart=/opt/owu-remote/venv/bin/python /opt/owu-remote/provision/provision_server.py --listen /run/owu-remote/provision.sock --upstream http://127.0.0.1:18080 --admin-email admin@owu-mobile.local --admin-password-file /opt/owu-mobile/secrets/admin
+User=root
+Group=root
+RuntimeDirectory=owu-remote
+RuntimeDirectoryMode=0750
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictRealtime=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

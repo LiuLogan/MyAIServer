@@ -8,10 +8,26 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 
 from .config import Config
 from .store import Store
+
+_DEVICE_INVITE_TTL = 600
+_ACCOUNT_RE = re.compile(
+    r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+"
+)
+
+
+def _auth_mode(cfg: Config) -> str:
+    value = getattr(cfg, "auth_mode", "passkey")
+    return str(value).strip().lower() if value is not None else "passkey"
+
+
+def _valid_account(value: str) -> bool:
+    return isinstance(value, str) and len(value) <= 254 and bool(_ACCOUNT_RE.fullmatch(value))
 
 
 def _load_env_file(path: str | None) -> dict[str, str]:
@@ -45,6 +61,12 @@ def _build_parser() -> argparse.ArgumentParser:
     enroll.add_argument("--ttl", type=int, default=None, help="令牌有效期（秒）")
     enroll.add_argument("--token-only", action="store_true", help="只输出原始令牌")
 
+    device_invite = sub.add_parser(
+        "device-invite", help="生成通用新设备一次性邀请码（仅 invite 模式）"
+    )
+    # Accepted but ignored for compatibility with older local wrappers.
+    device_invite.add_argument("--account", help=argparse.SUPPRESS)
+
     sub.add_parser("list-credentials", help="列出已录入的 Passkey")
     delete = sub.add_parser("delete-credential", help="删除指定 Passkey")
     delete.add_argument("id_prefix")
@@ -65,6 +87,36 @@ def main(argv: list[str] | None = None) -> int:
     env = dict(os.environ)
     env.update(_load_env_file(args.config_file))
     cfg = Config.from_env(env)
+
+    if args.command == "device-invite":
+        if _auth_mode(cfg) != "invite":
+            print("错误: 当前认证模式不是 invite，无法生成设备邀请码", file=sys.stderr)
+            return 2
+        if not cfg.configured:
+            print("错误: 未配置 OWU_REMOTE_PUBLIC_ORIGIN，无法生成设备邀请码", file=sys.stderr)
+            return 2
+        try:
+            invite_store = Store(cfg.state_dir)
+        except Exception:
+            print("错误: 无法打开网关状态以生成设备邀请码", file=sys.stderr)
+            return 1
+        creator = getattr(invite_store, "create_device_invite", None)
+        if not callable(creator):
+            print("错误: 当前 Store 不支持设备邀请码接口", file=sys.stderr)
+            return 2
+        try:
+            code = creator(ttl=_DEVICE_INVITE_TTL)
+        except Exception:
+            print("错误: 无法生成设备邀请码", file=sys.stderr)
+            return 1
+        if not isinstance(code, str) or not code or any(
+            not (33 <= ord(ch) <= 126) for ch in code
+        ):
+            print("错误: 设备邀请码生成结果无效", file=sys.stderr)
+            return 1
+        sys.stdout.write(code + "\n")
+        return 0
+
     store = Store(cfg.state_dir)
 
     if args.command == "enroll-token":

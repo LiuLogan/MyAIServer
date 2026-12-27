@@ -14,13 +14,21 @@ from typing import Optional
 
 
 class Challenge:
-    __slots__ = ("flow_id", "kind", "challenge", "expires_at")
+    __slots__ = ("flow_id", "kind", "challenge", "expires_at", "data")
 
-    def __init__(self, flow_id: str, kind: str, challenge: bytes, expires_at: float):
+    def __init__(
+        self,
+        flow_id: str,
+        kind: str,
+        challenge: bytes,
+        expires_at: float,
+        data: Optional[dict] = None,
+    ):
         self.flow_id = flow_id
         self.kind = kind
         self.challenge = challenge
         self.expires_at = expires_at
+        self.data = data
 
 
 class ChallengeStore:
@@ -32,7 +40,9 @@ class ChallengeStore:
         self._lock = threading.Lock()
         self._items: dict[str, Challenge] = {}
 
-    def create(self, kind: str, challenge: bytes, ttl: int) -> str:
+    def create(
+        self, kind: str, challenge: bytes, ttl: int, *, data: Optional[dict] = None
+    ) -> str:
         flow_id = secrets.token_urlsafe(32)
         with self._lock:
             now = self._clock()
@@ -42,7 +52,9 @@ class ChallengeStore:
                 self._purge_locked(now)
             if len(self._items) >= self._capacity:
                 del self._items[next(iter(self._items))]
-            self._items[flow_id] = Challenge(flow_id, kind, challenge, expires_at)
+            self._items[flow_id] = Challenge(
+                flow_id, kind, challenge, expires_at, dict(data) if data else None
+            )
         return flow_id
 
     def pop(self, flow_id: str, kind: str) -> Optional[Challenge]:
