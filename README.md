@@ -1,23 +1,48 @@
 # OwuMobile：手机浏览器访问 GPT 与 Codex
 
+> ## 现网入口与事实来源（2026-12-27 核对，先读）
+>
+> **唯一事实来源：[`docs/collab/CLI-MAINTENANCE.md`](docs/collab/CLI-MAINTENANCE.md)**（第 1 节现网拓扑、第 2 节源码/部署副本、第 3 节链路、第 4 节风险与回滚、第 8 节 2026-12-27 发布/修复/授权记录）。
+>
+> **现网真实拓扑**：
+>
+> ```
+> 手机/电脑浏览器
+>   └─ HTTPS https://owu-mobile.tail8a0432.ts.net（Tailscale Funnel，WSL tailscaled:443）
+>       └─ 127.0.0.1:18443 owu-remote-gateway.service（邀请码模式；remote/gateway/owu_remote/）
+>           └─ 127.0.0.1:18089 localgpt-ui.service 边缘服务（work/fork/edge/serve.py）
+>               ├─ 静态 /opt/localgpt-ui/current/build（LocalGPT UI / SvelteKit；/opt/localgpt-ui/releases/，最新 v0.14.3-20261227T071136Z-093d52a0）
+>               └─ 反向代理
+>                   └─ 127.0.0.1:18080 Open WebUI 0.14.3 容器 owu_mobile-webui-1
+>                       └─ 容器网 terminal:8000 Codex CLI 容器 owu_mobile-terminal-1
+> ```
+>
+> - 浏览器/公网入口是 **18443 邀请码网关 → 18089 localgpt-ui 边缘 → 18080 Open WebUI**；`18080` 是后端回环端口，**不是**可直接对外访问的入口。
+> - **18081 / 18082 属新路线 remote-browser-lab**，与本旧路线无关：禁止操作，也不要写成旧路线组件。
+> - 现网管理入口：`/__owu_remote/manage`（管理员 Passkey，绑定 credential prefix）；建号由 root 的 `owu-remote-provision.service`（Unix socket）提供。
+> - 模型授权：9 个 `chatgpt-connect` 模型已对 `user:*` 开放 read。
+> - 下文保留了 2026-12-25/26 首版上线时的初始化与排障记录；其中把 `18080` 直连、shell `18081` 当作入口，以及把网关写成 WebAuthn/Passkey、fail-closed 未对外可用的描述，均为**历史/已过时**，请勿当作现网状态。完整历史档案、恢复/回滚办法见 [`docs/collab/CLI-MAINTENANCE.md`](docs/collab/CLI-MAINTENANCE.md)。
+
 个人自托管的 Open WebUI + Open Terminal（Codex CLI）服务，运行在 Windows 11 的专用 WSL2 发行版 `OwuMobile` 与 Docker Compose 中。手机或电脑浏览器只访问自建服务；GPT 走 ChatGPT 订阅的官方 Sign in with ChatGPT 授权，Codex CLI 走 ChatGPT 登录；不切换独立计费 API、不购买积分、不开启超额付费。
 
 - 规格来源：`SPEC-OpenWebUI.md`（v1.0，实施规格）；逐项验收与未测项见 [`ACCEPTANCE.md`](ACCEPTANCE.md)。
-- 薄前端壳：`shell/`（方案 A：用户名 + 密码登录、映射独立 Open WebUI 用户、只读对话列表），说明与运行方式见 [`shell/README.md`](shell/README.md)。
+- 薄前端壳（**历史/已过时**，旧路线，已不是现网入口）：`shell/`（方案 A：用户名 + 密码登录、映射独立 Open WebUI 用户、只读对话列表），说明与运行方式见 [`shell/README.md`](shell/README.md)。
 - 更新：2026-12-25 17:36（状态表已含 17:23 起主智能体完成的本机无点击上线配置；完整复审与复测见 `docs/final-review-2026-12-25.md`，机主剩余步骤见 `HANDOFF.md`）。
 
 ## 1. 当前状态
 
+> ⚠️ 下表为 2026-12-25 首版快照（**历史/已过时**）：现网入口、模型授权与网关模式以顶部提示块和 [`docs/collab/CLI-MAINTENANCE.md`](docs/collab/CLI-MAINTENANCE.md) 为准。下表中“仅本机 18080 可访问”“模型 count=0 / 未授权”“网关 fail-closed 未对外可用”等说法均已不代表现网状态。
+
 | 项目 | 现状 |
 |---|---|
-| Open WebUI | **已启动且 healthy**：`http://127.0.0.1:18080`，`/health` 返回 `{"status":true}`，版本 `0.14.3`；仅监听本机回环。`/api/config` 显示 `onboarding=None`、`enable_signup=false`、`enable_login_form=true`；**管理员 `admin@owu-mobile.local` 已创建**（随机强密码仅存 WSL `/opt/owu-mobile/secrets/admin`，`0400`，不进仓库/聊天/日志）；`/api/v1/models` count=0（无已授权模型） |
+| Open WebUI | **（历史快照）** 已启动且 healthy：`http://127.0.0.1:18080`（后端回环），`/health` 返回 `{"status":true}`，版本 `0.14.3`；仅监听本机回环。`/api/config` 显示 `onboarding=None`、`enable_signup=false`、`enable_login_form=true`；**管理员 `admin@owu-mobile.local` 已创建**（随机强密码仅存 WSL `/opt/owu-mobile/secrets/admin`，`0400`，不进仓库/聊天/日志）；旧记录 `/api/v1/models` count=0（无已授权模型）——现网 9 个 `chatgpt-connect` 模型已对 `user:*` read，见 [`docs/collab/CLI-MAINTENANCE.md`](docs/collab/CLI-MAINTENANCE.md) 第 8.2 节 |
 | Open Terminal | **已启动**（`restart: unless-stopped`）：`open-terminal 0.19.4`，`codex-cli 0.179.0`，`codex login status` = `Not logged in`；容器内仅 `8000/tcp`，未发布到宿主机；Machine `owu-terminal`（`http://terminal:8000`）已验证并保存（enabled） |
 | Codex 沙箱 | **已修复并实测**：自定义 `seccomp/terminal.json` 解决 `bwrap` 在默认 seccomp + `cap_drop: ALL` 下的 EPERM；`scripts/probe.sh` 输出 `boundaries-ok`、`sandbox-ok`、`sandbox-outside-blocked`、`sandbox-home-blocked`、`sandbox-network-blocked`（2026-12-25 复审修正了网络断言的假通过，见 `docs/final-review-2026-12-25.md`） |
-| ChatGPT Connect | **已安装并启用（未授权）**：`chatgpt_connect_owu`（event，active）、`chatgpt_responses_history`（filter，active，global）；`/openai/config` 已设 `http://127.0.0.1:8080/siwc/v1`、`api_type=responses`（内部 key 64 位）；`/siwc/admin` 为连接器页面（管理员会话 53241 B），`/siwc/v1/models`（内部 key）返回 503 `ChatGPT is not connected`；**ChatGPT OAuth 未完成** |
+| ChatGPT Connect | **（历史快照）** 已安装并启用（当时未授权）：`chatgpt_connect_owu`（event，active）、`chatgpt_responses_history`（filter，active，global）；`/openai/config` 已设 `http://127.0.0.1:8080/siwc/v1`、`api_type=responses`（内部 key 64 位）；`/siwc/admin` 为连接器页面（管理员会话 53241 B），`/siwc/v1/models`（内部 key）返回 503 `ChatGPT is not connected`；旧记录 **ChatGPT OAuth 未完成**（授权与模型开放现状以第 8.2 节为准） |
 | 本机上线配置 | 已完成（主智能体，2026-12-25）：创建首个管理员、安装 2 个 Functions、`/openai/config`、Machine 连接——均不需机主点击；**剩余需机主本人点击/登录的只有 ChatGPT 官方授权与 Codex device-auth**（见第 3 节与 `HANDOFF.md`） |
 | 备份/恢复/重建 | 机制已实测（见 `docs/restore.md` 第 5 节）；真实会话产生后需按 T06 复测“恢复后读取历史/附件” |
 | 服务管理 | `scripts/service.ps1 start/stop/status` 已重写并实测；随服务启动 webui + terminal 并等待健康，keepalive 已安装到 `/usr/local/sbin/owu-mobile-keepalive`；2026-12-25 复审后 `start` 追加 keepalive 进程校验 |
-| 外网 HTTPS/MFA 入口、安卓真机、流量 | **未配置/未测**；`gateway/nginx.conf.example` 仅为示例（`_mfa_verify` 默认 `return 403`），未启用；目前仅本机 `http://127.0.0.1:18080` 可访问 |
+| 外网 HTTPS/MFA 入口、安卓真机、流量 | **（历史/已过时）** 当时未配置/未测；`gateway/nginx.conf.example` 仅为示例（`_mfa_verify` 默认 `return 403`），未启用；旧记录称“目前仅本机 `http://127.0.0.1:18080` 可访问”。现网已走 Tailscale Funnel → 18443 邀请码网关对外（见顶部提示块），18080 仅后端回环 |
 | 验收结论 | 0 项“通过”全部 T01–T11；T06、T11 与 T03（环境/沙箱部分）为部分实测，其余阻塞/未测，详见 `ACCEPTANCE.md` |
 
 > 剩余必须由**机主本人**在电脑上完成（都要点击浏览器授权/登录，助手不得代做）：ChatGPT 官方授权（`/siwc/admin` → Continue with ChatGPT，配合本机 `python scripts\callback.py`）→ 授权后在 `/siwc/admin` 勾选模型 → Codex CLI `login --device-auth` → 最小连通性验证。创建管理员、安装 Functions、`/openai/config`、Machine 连接已完成，无需重复。详见 [`HANDOFF.md`](HANDOFF.md)。
@@ -50,6 +75,8 @@
 ## 3. 机主初始化与授权（本机无点击部分已完成；剩余需本人）
 
 > 2026-12-25 状态：3.1 创建管理员、3.2 安装 Functions、`/openai/config`（Responses）与 3.4 Machine 连接已由主智能体完成，无需重复；**只有 3.3 ChatGPT 官方授权、授权后勾选模型、3.5 Codex device-auth 仍需机主本人在电脑上点击完成**。简版清单见 [`HANDOFF.md`](HANDOFF.md)。
+>
+> 以下 3.1–3.6 为 2026-12-25 首版初始化的**原始步骤与追溯记录（历史/已过时）**；其中用 `http://127.0.0.1:18080` 直连做管理员配置属后端回环操作，现网浏览器入口与链路以顶部提示块为准。模型授权现状（9 个 `chatgpt-connect` 模型对 `user:*` read）见 [`docs/collab/CLI-MAINTENANCE.md`](docs/collab/CLI-MAINTENANCE.md) 第 8.2 节。
 
 ### 3.1 创建管理员（第一个账号）——已完成（2026-12-25）
 
@@ -178,14 +205,15 @@ pwsh -NoProfile -File scripts\service.ps1 start
 - **记忆**：使用 Open WebUI 自有记忆（`ENABLE_MEMORIES=true`，后台自动复盘关闭），在设置中增删改查/关闭；与官方 ChatGPT 记忆相互独立。
 - **历史导入**：在电脑侧备份后用 Open WebUI 的聊天导入功能导入官方导出包 `conversations.json` 的副本（`samples/conversations.json` 可用于预演）；保留中文正文、可转换的分支与当前分支，纯图片条目跳过并记入报告；重复导入可能产生副本，不修改原账号，不覆盖已有会话。服务内导入与跨端同步（T04）待登录后实测。
 - **会话归属**：新会话保存在本机 `owu_mobile_data` 卷的 Open WebUI 数据库中，不出现在官方 ChatGPT App 历史里。
-- **手机入口（remote 模块，2026-12-25 已部署，待机主授权）**：采用零域名、纯浏览器、免费的 `Tailscale Funnel (HTTPS 443) → 本机 127.0.0.1:18443 WebAuthn/Passkey 网关 → 127.0.0.1:18080 Open WebUI` 链路；网关代码/部署脚本/测试/文档在 [`remote/`](remote/README.md)。当前 WSL 内 `owu-remote-gateway` 已 `active`，但 `public_origin` 未配置（fail-closed：除 `healthz` 外一律 503），**尚未对外可用**。启用只需机主本人一次浏览器动作：在仓库根 PowerShell 运行 `pwsh -NoProfile -File remote\scripts\remote.ps1 setup`，打开其打印的 Tailscale 登录链接完成授权（首次如提示启用 Funnel，在控制台批准即可）；随后运行 `pwsh -NoProfile -File remote\scripts\remote.ps1 enroll`，用打印的一次性链接在手机/电脑浏览器注册 Passkey（纯平台认证器，不装额外 App）。最终入口为 `https://owu-mobile.<tailnet>.ts.net/`（`<tailnet>` 登录后由脚本打印）。启用前只使用电脑本机 `http://127.0.0.1:18080`；真机验收步骤见 [`docs/mobile.md`](docs/mobile.md)，流量测量见 [`docs/traffic.csv`](docs/traffic.csv) 与 `scripts/traffic.py`。
+- **手机/浏览器入口（现网，2026-12-27 核对）**：链路为 `Tailscale Funnel (HTTPS 443) → 127.0.0.1:18443 邀请码网关（remote/gateway/owu_remote/）→ 127.0.0.1:18089 localgpt-ui 边缘（work/fork/edge/serve.py）→ 静态 build 与反向代理 → 127.0.0.1:18080 Open WebUI → 容器网 terminal:8000 Codex CLI`。管理后台 `/__owu_remote/manage`（管理员 Passkey，绑定 credential prefix）；建号由 root `owu-remote-provision.service`（Unix socket）完成。网关代码/部署脚本/测试/文档在 [`remote/`](remote/README.md)；完整链路、源码证据与回滚办法见 [`docs/collab/CLI-MAINTENANCE.md`](docs/collab/CLI-MAINTENANCE.md) 第 1、3、4 节。
+  - （**历史/已过时**）本段旧记录曾写：18443 为 WebAuthn/Passkey 网关、`public_origin` 未配置、fail-closed 除 `healthz` 外一律 503、尚未对外可用，需先 `remote.ps1 setup/enroll` 注册 Passkey，启用前只能用本机 `http://127.0.0.1:18080`。该描述对应旧薄壳阶段；现网已为邀请码模式且 Funnel 已对外，`shell/` 与 18081 不再是入口。真机验收旧卡见 [`docs/mobile.md`](docs/mobile.md)，流量测量见 [`docs/traffic.csv`](docs/traffic.csv) 与 `scripts/traffic.py`。
 
 ## 6. 安全边界、隔离与补丁
 
 ### 6.1 不可降低的隔离约束
 
 - terminal 容器：`user: 1000:1000`、`read_only: true`、`cap_drop: [ALL]`、`no-new-privileges:true`、`pids_limit: 384`、`mem_limit: 2g`、`cpus: 2`、`/tmp` 与 `/home/user` 为 tmpfs、只挂 `project`/`codex` 两卷与只读 `guard.txt:/opt/outside.txt:ro`；**不挂 Docker socket、不挂宿主机目录（无 `/mnt/c`）、不加 capability、不 privileged**。密钥为只读 secret 文件，与项目卷分离。
-- webui 仅绑定 `127.0.0.1:18080`；terminal 不发布端口；`gateway/nginx.conf.example` 仍只是未启用示例。远程入口由独立 `remote/` 模块提供：Tailscale Funnel + 本机 `127.0.0.1:18443` WebAuthn/Passkey 网关，当前已安装但 `public_origin` 未配置（fail-closed，**未对外暴露**），不直接公网暴露 18080。不修改账号消费偏好、不购买积分、不切换 API Key 计费。
+- webui 仅绑定 `127.0.0.1:18080`（后端回环）；terminal 不发布端口；`gateway/nginx.conf.example` 仍只是未启用示例。远程入口由独立 `remote/` 模块提供：Tailscale Funnel + 本机 `127.0.0.1:18443` 邀请码网关（现网；旧记录中的 WebAuthn/Passkey、fail-closed、未对外暴露为**历史/已过时**），不直接公网暴露 18080。不修改账号消费偏好、不购买积分、不切换 API Key 计费。
 - 实测（`scripts/probe.sh`）：terminal 内 `uid=1000`、`open-terminal 0.19.4`、`codex-cli 0.179.0`；`guard.txt`/`~/.codex`/`/etc` 只读；Codex 在 `workspace-write` 沙箱内可写工作区，访问工作区外 `/opt/outside.txt`、`~/.codex` 被拒，沙箱内断网；`webui` 无法列终端文件（`/api/files/list 404`），但可访问 terminal `/health 200`。
 
 ### 6.2 补丁 1：自定义 seccomp 修复 Codex `bwrap`（已部署）
@@ -231,7 +259,7 @@ pwsh -NoProfile -File scripts\service.ps1 start
 
 | 现象 | 检查 / 处理 |
 |---|---|
-| 浏览器打不开 `127.0.0.1:18080` | `pwsh -File scripts\service.ps1 status`；WSL 是否在运行（`wsl.exe -l -v`）；Docker 未起可 `wsl -d OwuMobile -u root -- service docker start`；必要时 `scripts\service.ps1 start`；看 `docker compose logs --tail=100 webui` |
+| 本机回环打不开后端 `127.0.0.1:18080`（公网入口是 18443 网关，见顶部提示块） | `pwsh -File scripts\service.ps1 status`；WSL 是否在运行（`wsl.exe -l -v`）；Docker 未起可 `wsl -d OwuMobile -u root -- service docker start`；必要时 `scripts\service.ps1 start`；看 `docker compose logs --tail=100 webui` |
 | terminal 处于 `Exited(143)` 或未运行 | 运行 `scripts\service.ps1 start`（或 `cd /opt/owu-mobile && docker compose up -d terminal`）；`status` 确认终端 `Up` |
 | Codex 报 `bwrap` / namespace / 权限错误 | 确认 `/opt/owu-mobile/compose.yaml` 含 `seccomp=./seccomp/terminal.json` 且文件存在；`docker compose up -d --force-recreate terminal`；运行 `scripts/probe.sh`。**不要**用 `privileged`、加 cap 或放宽卷挂载绕过 |
 | `codex login status` 显示 `Not logged in` | 按 3.5 重新 `codex login --device-auth`；不得改用 API key 登录或复制官方 App 凭据 |
@@ -256,4 +284,4 @@ pwsh -NoProfile -File scripts\service.ps1 start
 - [`docs/ops-review.md`](docs/ops-review.md)：备份/恢复/服务启停的审查发现与修正依据。
 - [`seccomp/README.md`](seccomp/README.md)：`bwrap` 修复的缘由、系统调用清单、复现与撤销。
 
-当前离“首版完成”仍缺：机主创建管理员与完成 GPT/Codex 授权（T01–T05、T03 部分）、真实会话后的 T06 复测、可用 HTTPS+MFA 网关与安卓真机验收（T07–T11）。未通过或未测项不得写成已支持。
+**（历史快照，2026-12-25 口径）** 当时离“首版完成”仍缺：机主创建管理员与完成 GPT/Codex 授权（T01–T05、T03 部分）、真实会话后的 T06 复测、可用 HTTPS 网关与安卓真机验收（T07–T11）。现网入口、网关模式与模型授权状态以顶部提示块和 [`docs/collab/CLI-MAINTENANCE.md`](docs/collab/CLI-MAINTENANCE.md) 为准；未通过或未测项不得写成已支持。
